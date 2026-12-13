@@ -56,8 +56,17 @@ if (!$linkedProducts) {
 
 $currentQuantity = (int) ($_SESSION['promo_cart'][$promoId] ?? 0);
 $nextQuantity = $currentQuantity + 1;
+$promoUsageByProduct = customerPromoCartUsage($pdo);
+$variantUsageByProduct = customerVariantCartUsage($pdo);
 foreach ($linkedProducts as $linkedProduct) {
-    $required = $nextQuantity * (int) $linkedProduct['quantity'];
+    $productId = (int) $linkedProduct['product_id'];
+    $componentQuantity = (int) $linkedProduct['quantity'];
+    $otherPromoQuantity = (int) ($promoUsageByProduct[$productId] ?? 0)
+        - ($currentQuantity * $componentQuantity);
+    $required = (int) ($_SESSION['cart'][$productId] ?? 0)
+        + (int) ($variantUsageByProduct[$productId] ?? 0)
+        + $otherPromoQuantity
+        + ($nextQuantity * $componentQuantity);
     if ((int) $linkedProduct['is_available'] !== 1
         || $linkedProduct['stock'] === null
         || $required > (int) $linkedProduct['stock']) {

@@ -115,6 +115,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $stock = isset($_POST['stock'])
     ? (int) $_POST['stock']
     : 0;
+    $minStock = isset($_POST['min_stock'])
+        ? (int) $_POST['min_stock']
+        : 5;
 
     $compareAtPrice =
         isset($_POST['compare_at_price'])
@@ -349,79 +352,60 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         */
 
         if ($error === '') {
+            if ($stock < 0) {
+                $error = 'Stok tidak boleh negatif.';
+            } else {
+                try {
+                    $pdo->beginTransaction();
+                    $lockedStmt = $pdo->prepare('SELECT stock FROM products WHERE id = ? FOR UPDATE');
+                    $lockedStmt->execute([$productId]);
+                    $oldStockRow = $lockedStmt->fetch();
+                    $oldStock = $oldStockRow ? (int) $oldStockRow['stock'] : (int) $product['stock'];
 
+                    $update = $pdo->prepare("
+                        UPDATE products
+                        SET category_id=?, name=?, slug=?, description=?, base_price=?, compare_at_price=?, image=?, stock=?, is_available=?, is_featured=?
+                        WHERE id=?
+                    ");
+                    $update->execute([$categoryId,$name,$slug,$description,$basePrice,$compareAtPrice,$imageName,$stock,$isAvailable,$isFeatured,$productId]);
 
-            $update = $pdo->prepare("
-                UPDATE products
-                SET
-                    category_id = ?,
-                    name = ?,
-                    slug = ?,
-                    description = ?,
-                    base_price = ?,
-                    compare_at_price = ?,
-                    image = ?,
-                    stock = ?,
-                    is_available = ?,
-                    is_featured = ?
-                WHERE id = ?
-            ");
+                    $minStockColumn = $pdo->query("SHOW COLUMNS FROM products LIKE 'min_stock'")->fetch();
+                    if ($minStockColumn) {
+                        $pdo->prepare('UPDATE products SET min_stock=? WHERE id=?')
+                            ->execute([$minStock >= 0 ? $minStock : 5, $productId]);
+                    }
+                    $mutationReady = (bool) $pdo->query("SHOW TABLES LIKE 'stock_mutations'")->fetchColumn();
+                    if ($mutationReady && $oldStock !== $stock) {
+                        $change = $stock - $oldStock;
+                        $mutationStmt = $pdo->prepare("
+                            INSERT INTO stock_mutations
+                            (product_id,variant_id,mutation_type,quantity_change,stock_before,stock_after,reason_text,order_id,admin_id,created_at)
+                            VALUES (?,NULL,?,?,?,?, 'Perubahan melalui Edit Menu',NULL,?,NOW())
+                        ");
+                        $mutationStmt->execute([
+                            $productId,
+                            $change > 0 ? 'Restock' : 'Penyesuaian stok',
+                            $change,
+                            $oldStock,
+                            $stock,
+                            isset($_SESSION['admin_id']) ? (int) $_SESSION['admin_id'] : null
+                        ]);
+                    }
+                    $pdo->commit();
 
-
-            $update->execute([
-
-                $categoryId,
-                $name,
-                $slug,
-                $description,
-                $basePrice,
-                $compareAtPrice,
-                $imageName,
-                $stock,
-                $isAvailable,
-                $isFeatured,
-                $productId
-
-            ]);
-
-
-            /*
-            |--------------------------------------------------------------------------
-            | Hapus foto lama kalau diganti/dihapus
-            |--------------------------------------------------------------------------
-            */
-
-            if (
-                $deleteOldImage
-                &&
-                !empty($oldImage)
-                &&
-                $oldImage !== $imageName
-            ) {
-
-                $oldPath =
-                    __DIR__
-                    . '/../assets/images/products/'
-                    . $oldImage;
-
-
-                if (is_file($oldPath)) {
-                    unlink($oldPath);
+                    if ($deleteOldImage && !empty($oldImage) && $oldImage !== $imageName) {
+                        $oldPath = __DIR__ . '/../assets/images/products/' . $oldImage;
+                        if (is_file($oldPath)) unlink($oldPath);
+                    }
+                    header('Location: products.php?updated=1');
+                    exit;
+                } catch (Throwable $exception) {
+                    if ($pdo->inTransaction()) $pdo->rollBack();
+                    $error = 'Perubahan menu dan stok gagal disimpan.';
                 }
-
             }
-
-
-            header(
-                'Location: products.php?updated=1'
-            );
-
-            exit;
-
         }
-
     }
-
 }
 
 ?>
@@ -661,6 +645,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 required
                             >
 
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold">Batas Minimum Stok</label>
+                            <input type="number" name="min_stock" class="form-control" min="0" value="<?= htmlspecialchars((string) ($product['min_stock'] ?? 5)) ?>" required>
                         </div>
 
                             <div class="col-md-6 mb-4">

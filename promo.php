@@ -63,7 +63,7 @@ unset($card);
             <div class="customer-nav-track">
                 <nav class="customer-nav-links" aria-label="Menu utama">
                     <a href="index.php" data-customer-nav="home">Beranda</a>
-                    <a href="daftar-menu.php" data-customer-nav="menu">Menu</a>
+                    <a href="menu.php" data-customer-nav="menu">Menu</a>
                     <a href="index.php#tentang" data-customer-nav="about">Tentang Kami</a>
                     <a href="index.php#kontak" data-customer-nav="contact">Kontak</a>
                 </nav>
@@ -147,6 +147,8 @@ unset($card);
             </section>
         </div>
     </main>
+
+    <?php require __DIR__ . '/config/customer-footer.php'; ?>
 
     <script src="assets/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
     <script src="assets/js/app.js?v=<?= filemtime(__DIR__ . '/assets/js/app.js') ?>"></script>

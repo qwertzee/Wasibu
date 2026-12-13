@@ -15,9 +15,16 @@ require_once 'config/promos.php';
 */
 
 $cart = $_SESSION['cart'] ?? [];
+$variantCart = $_SESSION['variant_cart'] ?? [];
 $promoCart = promoSchemaReady($pdo) ? ($_SESSION['promo_cart'] ?? []) : [];
 $checkoutError = $_SESSION['checkout_error'] ?? '';
 unset($_SESSION['checkout_error']);
+$customerAccount = null;
+if (!empty($_SESSION['customer_id'])) {
+    $accountQuery = $pdo->prepare('SELECT username, name, phone FROM customers WHERE id = ? LIMIT 1');
+    $accountQuery->execute([(int) $_SESSION['customer_id']]);
+    $customerAccount = $accountQuery->fetch() ?: null;
+}
 
 
 /*
@@ -26,7 +33,7 @@ unset($_SESSION['checkout_error']);
 |--------------------------------------------------------------------------
 */
 
-if (empty($cart) && empty($promoCart)) {
+if (empty($cart) && empty($variantCart) && empty($promoCart)) {
     header('Location: cart.php');
     exit;
 }
@@ -61,6 +68,24 @@ if (!empty($cart)) {
     $products = $stmt->fetchAll();
 }
 
+$variantProducts = [];
+if (!empty($variantCart)) {
+    $variantIds = array_keys($variantCart);
+    $placeholders = implode(',', array_fill(0, count($variantIds), '?'));
+    $variantStmt = $pdo->prepare("
+        SELECT pv.id AS variant_id, pv.product_id, pv.name AS variant_name,
+               pv.price AS variant_price, pv.is_available AS variant_available,
+               p.name AS product_name, p.stock, p.is_available AS product_available
+        FROM product_variants pv
+        INNER JOIN products p ON p.id = pv.product_id
+        WHERE pv.id IN ($placeholders)
+    ");
+    $variantStmt->execute($variantIds);
+    $variantProducts = $variantStmt->fetchAll();
+}
+$variantCartUsageByProduct = customerVariantCartUsage($pdo);
+$promoCartUsageByProduct = customerPromoCartUsage($pdo);
+
 
 /*
 |--------------------------------------------------------------------------
@@ -77,7 +102,10 @@ foreach ($products as $product) {
     if (
         (int) $product['is_available'] !== 1
         || $product['stock'] === null
-        || $quantity > (int) $product['stock']
+        || $quantity
+            + (int) ($variantCartUsageByProduct[(int) $product['id']] ?? 0)
+            + (int) ($promoCartUsageByProduct[(int) $product['id']] ?? 0)
+            > (int) $product['stock']
     ) {
         $checkoutError = 'Stok ' . $product['name'] . ' tidak mencukupi. Perbarui keranjang sebelum melanjutkan.';
     }
@@ -88,6 +116,49 @@ foreach ($products as $product) {
         $quantity;
 
     $total += $subtotal;
+}
+
+if (count($variantProducts) !== count($variantCart)) {
+    $checkoutError = 'Salah satu varian pada keranjang sudah tidak tersedia. Perbarui keranjang.';
+}
+$variantQuantitiesByProduct = [];
+foreach ($variantProducts as $variantProduct) {
+    $variantId = (int) $variantProduct['variant_id'];
+    $quantity = (int) ($variantCart[$variantId] ?? 0);
+    if (
+        (int) $variantProduct['variant_available'] !== 1
+        || (int) $variantProduct['product_available'] !== 1
+        || (float) $variantProduct['variant_price'] <= 0
+        || $quantity < 1
+    ) {
+        $checkoutError = 'Varian produk berubah atau tidak tersedia. Perbarui keranjang.';
+        continue;
+    }
+    $productId = (int) $variantProduct['product_id'];
+    $variantQuantitiesByProduct[$productId] = ($variantQuantitiesByProduct[$productId] ?? 0) + $quantity;
+    if ($variantProduct['stock'] === null) {
+        $checkoutError = 'Stok ' . $variantProduct['product_name'] . ' tidak mencukupi.';
+    }
+    $total += (float) $variantProduct['variant_price'] * $quantity;
+}
+foreach ($variantQuantitiesByProduct as $productId => $variantQuantity) {
+    $productRow = null;
+    foreach ($variantProducts as $variantProduct) {
+        if ((int) $variantProduct['product_id'] === $productId) {
+            $productRow = $variantProduct;
+            break;
+        }
+    }
+    $combinedQuantity = (int) ($cart[$productId] ?? 0)
+        + $variantQuantity
+        + (int) ($promoCartUsageByProduct[$productId] ?? 0);
+    if ($productRow && ($productRow['stock'] === null || $combinedQuantity > (int) $productRow['stock'])) {
+        $checkoutError = 'Stok ' . $productRow['product_name'] . ' tidak mencukupi. Perbarui keranjang.';
+    }
+}
+$cartStockError = customerCartStockError($pdo);
+if ($cartStockError !== null) {
+    $checkoutError = $cartStockError;
 }
 
 if (!empty($promoCart)) {
@@ -170,7 +241,7 @@ if (!empty($promoCart)) {
         <div class="customer-nav-track">
             <nav class="customer-nav-links" aria-label="Menu utama">
                 <a href="index.php" data-customer-nav="home">Beranda</a>
-                <a href="daftar-menu.php" data-customer-nav="menu">Menu</a>
+                <a href="menu.php" data-customer-nav="menu">Menu</a>
                 <a href="index.php#tentang" data-customer-nav="about">Tentang Kami</a>
                 <a href="index.php#kontak" data-customer-nav="contact">Kontak</a>
             </nav>
@@ -232,6 +303,21 @@ if (!empty($promoCart)) {
                     >
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(customerCsrfToken()) ?>">
 
+                        <?php if ($customerAccount): ?>
+                            <?php
+                            $accountName = trim((string) ($customerAccount['name'] ?? ''));
+                            if ($accountName === '') {
+                                $accountName = (string) $customerAccount['username'];
+                            }
+                            ?>
+                            <div class="form-check mb-3">
+                                <input class="form-check-input" type="checkbox" id="use_account_data"
+                                    data-checkout-account-toggle
+                                    data-account-name="<?= htmlspecialchars($accountName, ENT_QUOTES, 'UTF-8') ?>"
+                                    data-account-phone="<?= htmlspecialchars((string) ($customerAccount['phone'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
+                                <label class="form-check-label" for="use_account_data">Gunakan data akun saya</label>
+                            </div>
+                        <?php endif; ?>
 
                         <!-- NAMA -->
 
@@ -302,6 +388,13 @@ if (!empty($promoCart)) {
                             value="<?= htmlspecialchars($sellerNote) ?>"
                         >
 
+                        <div class="form-check mb-3">
+                            <input class="form-check-input" type="checkbox" id="terms_agreement" name="terms_agreement" value="1" required>
+                            <label class="form-check-label" for="terms_agreement">
+                                Saya menyetujui <a href="terms.php" target="_blank" rel="noopener noreferrer">Syarat &amp; Ketentuan</a>
+                                dan telah membaca <a href="privacy.php" target="_blank" rel="noopener noreferrer">Kebijakan Privasi</a> WASIBU.
+                            </label>
+                        </div>
 
                         <button
                             type="submit"
@@ -398,6 +491,23 @@ if (!empty($promoCart)) {
 
                     <?php endforeach; ?>
 
+                    <?php foreach ($variantProducts as $variantProduct): ?>
+                        <?php
+                        $variantQuantity = (int) ($variantCart[(int) $variantProduct['variant_id']] ?? 0);
+                        $variantSubtotal = (float) $variantProduct['variant_price'] * $variantQuantity;
+                        ?>
+                        <div class="d-flex justify-content-between gap-3 mb-3">
+                            <div>
+                                <div class="fw-semibold"><?= htmlspecialchars($variantProduct['product_name'], ENT_QUOTES, 'UTF-8') ?></div>
+                                <small class="text-secondary">
+                                    <?= htmlspecialchars($variantProduct['variant_name'], ENT_QUOTES, 'UTF-8') ?> ·
+                                    <?= $variantQuantity ?> × Rp<?= number_format((float) $variantProduct['variant_price'], 0, ',', '.') ?>
+                                </small>
+                            </div>
+                            <div class="fw-semibold">Rp<?= number_format($variantSubtotal, 0, ',', '.') ?></div>
+                        </div>
+                    <?php endforeach; ?>
+
 
 
                     <?php if ($sellerNote !== ''): ?>
@@ -458,6 +568,8 @@ if (!empty($promoCart)) {
 
 </main>
 
+
+<?php require __DIR__ . '/config/customer-footer.php'; ?>
 
 <script
     src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"

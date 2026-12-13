@@ -1,0 +1,18 @@
+.a03-content {
+    max-width: 860px;
+    margin-inline: auto;
+}
+
+.a03-history-list li + li {
+    margin-top: 1rem;
+}
+
+.a03-order-complaints {
+    color: #6c757d;
+    font-size: 0.875rem;
+    padding-left: 1.25rem;
+}
+
+.customer-notification-badge[hidden] {
+    display: none;
+}

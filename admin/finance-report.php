@@ -5,6 +5,9 @@ session_start();
 require_once __DIR__ . '/auth.php';
 require_once '../config/navigation.php';
 require '../config/database.php';
+require_once '../config/action03.php';
+
+$refundReportingReady = action03MissingTables($pdo, ['refund_records']) === [];
 
 $reportType = ($_GET['type'] ?? 'daily') === 'monthly' ? 'monthly' : 'daily';
 $selectedDate = isset($_GET['date']) && is_string($_GET['date'])
@@ -55,7 +58,7 @@ $paidPaymentJoin = "
     LEFT JOIN (
         SELECT order_id, MAX(id) AS payment_id
         FROM payments
-        WHERE status = 'paid'
+        WHERE status IN ('paid', 'refunded')
         GROUP BY order_id
     ) paid_lookup ON paid_lookup.order_id = o.id
     LEFT JOIN payments p ON p.id = paid_lookup.payment_id
@@ -81,7 +84,7 @@ $summaryStmt = $pdo->prepare("
         COALESCE(SUM(CASE WHEN $paymentMethodExpression <> 'Tunai di Kasir' THEN o.total ELSE 0 END), 0) AS qris_revenue
     FROM orders o
     $paidPaymentJoin
-    WHERE o.payment_status = 'paid'
+    WHERE o.payment_status IN ('paid', 'refunded')
       AND $validPaidCondition
       AND $paidAtExpression >= ?
       AND $paidAtExpression < ?
@@ -111,7 +114,7 @@ $detailStmt = $pdo->prepare("
         $paymentMethodExpression AS payment_method
     FROM orders o
     $paidPaymentJoin
-    WHERE o.payment_status = 'paid'
+    WHERE o.payment_status IN ('paid', 'refunded')
       AND $validPaidCondition
       AND $paidAtExpression >= ?
       AND $paidAtExpression < ?
@@ -144,6 +147,28 @@ $unpaidDetailsStmt = $pdo->prepare("
 $unpaidDetailsStmt->execute([$rangeStart, $rangeEnd]);
 $unpaidTransactions = $unpaidDetailsStmt->fetchAll();
 
+$refundSummary = ['refund_count' => 0, 'refund_total' => 0.0];
+$refundTransactions = [];
+if ($refundReportingReady) {
+    $refundSummaryStmt = $pdo->prepare("
+        SELECT COUNT(*) AS refund_count, COALESCE(SUM(amount), 0) AS refund_total
+        FROM refund_records
+        WHERE created_at >= ? AND created_at < ?
+    ");
+    $refundSummaryStmt->execute([$rangeStart, $rangeEnd]);
+    $refundSummary = $refundSummaryStmt->fetch();
+
+    $refundDetailsStmt = $pdo->prepare("
+        SELECT r.created_at, o.order_code, o.customer_name, r.amount, r.reference_no
+        FROM refund_records r
+        JOIN orders o ON o.id = r.order_id
+        WHERE r.created_at >= ? AND r.created_at < ?
+        ORDER BY r.created_at DESC, r.id DESC
+    ");
+    $refundDetailsStmt->execute([$rangeStart, $rangeEnd]);
+    $refundTransactions = $refundDetailsStmt->fetchAll();
+}
+
 $dailyStart = new DateTimeImmutable('today -6 days');
 $dailyEnd = new DateTimeImmutable('tomorrow');
 $dailyChartStmt = $pdo->prepare("
@@ -152,7 +177,7 @@ $dailyChartStmt = $pdo->prepare("
         SUM(o.total) AS revenue
     FROM orders o
     $paidPaymentJoin
-    WHERE o.payment_status = 'paid'
+    WHERE o.payment_status IN ('paid', 'refunded')
       AND $validPaidCondition
       AND $paidAtExpression >= ?
       AND $paidAtExpression < ?
@@ -185,7 +210,7 @@ $monthlyChartStmt = $pdo->prepare("
         SUM(o.total) AS revenue
     FROM orders o
     $paidPaymentJoin
-    WHERE o.payment_status = 'paid'
+    WHERE o.payment_status IN ('paid', 'refunded')
       AND $validPaidCondition
       AND $paidAtExpression >= ?
       AND $paidAtExpression < ?
@@ -243,7 +268,7 @@ function financeStatusLabel(string $status): string
         <div>
             <div class="fw-semibold">WASIBU - Warung Si Bungsu</div>
             <h1 class="h2 fw-bold mb-1">Laporan Keuangan</h1>
-            <p class="text-secondary mb-0">Laporan pemasukan/omzet, bukan laba bersih.</p>
+            <p class="text-secondary mb-0">Omzet lunas ditampilkan terpisah dari refund manual yang dicatat pada periode ini.</p>
         </div>
         <button type="button" class="btn btn-outline-dark rounded-pill finance-print-button" onclick="window.print()">Cetak Laporan</button>
     </div>
@@ -311,6 +336,15 @@ function financeStatusLabel(string $status): string
                 <div class="fw-bold fs-4">Rp<?= number_format((float) $unpaidSummary['unpaid_total'], 0, ',', '.') ?></div>
             </div></div>
         </div>
+        <?php if ($refundReportingReady): ?>
+            <div class="col-6 col-xl-3">
+                <div class="card admin-order-card h-100"><div class="card-body p-4">
+                    <div class="text-secondary">Refund manual tercatat</div>
+                    <div class="fw-bold fs-4">Rp<?= number_format((float) $refundSummary['refund_total'], 0, ',', '.') ?></div>
+                    <small class="text-secondary"><?= (int) $refundSummary['refund_count'] ?> transfer dicatat</small>
+                </div></div>
+            </div>
+        <?php endif; ?>
     </section>
 
     <section class="row g-4 mb-4">
@@ -375,6 +409,34 @@ function financeStatusLabel(string $status): string
             </div>
         </div>
     </section>
+
+    <?php if ($refundReportingReady): ?>
+        <section class="card admin-order-card mb-4">
+            <div class="card-body p-4">
+                <h2 class="h5 fw-bold mb-3">Rincian Refund Manual</h2>
+                <p class="small text-secondary">Dikelompokkan berdasarkan tanggal refund dicatat. Jumlah ini terpisah dari omzet lunas di atas.</p>
+                <div class="table-responsive">
+                    <table class="table admin-table align-middle mb-0">
+                        <thead><tr><th>Tanggal dicatat</th><th>Kode pesanan</th><th>Nama pelanggan</th><th>Referensi</th><th class="text-end">Jumlah</th></tr></thead>
+                        <tbody>
+                        <?php foreach ($refundTransactions as $refund): ?>
+                            <tr>
+                                <td><?= date('d/m/Y H:i', strtotime($refund['created_at'])) ?></td>
+                                <td><?= htmlspecialchars($refund['order_code'], ENT_QUOTES, 'UTF-8') ?></td>
+                                <td><?= htmlspecialchars($refund['customer_name'], ENT_QUOTES, 'UTF-8') ?></td>
+                                <td><?= htmlspecialchars($refund['reference_no'] ?: '—', ENT_QUOTES, 'UTF-8') ?></td>
+                                <td class="text-end">Rp<?= number_format((float) $refund['amount'], 0, ',', '.') ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                        <?php if (!$refundTransactions): ?>
+                            <tr><td colspan="5" class="text-center text-secondary py-4">Tidak ada refund yang dicatat pada periode ini.</td></tr>
+                        <?php endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    <?php endif; ?>
 
     <section class="card admin-order-card">
         <div class="card-body p-4">

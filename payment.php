@@ -13,6 +13,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !customerCsrfValidate($_POST['csrf_
     exit;
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['terms_agreement'] ?? '') !== '1') {
+    $_SESSION['checkout_error'] = 'Setujui Syarat & Ketentuan dan Kebijakan Privasi sebelum melanjutkan.';
+    header('Location: checkout.php');
+    exit;
+}
+
 
 /*
 |--------------------------------------------------------------------------
@@ -43,8 +49,11 @@ $paymentMethod = $_POST['payment_method'] ?? 'qris';
 if (
     $buyerName === ''
     || $buyerPhone === ''
+    || strlen($buyerName) > 120
+    || strlen($buyerPhone) > 30
     || !in_array($paymentMethod, ['qris', 'cash'], true)
 ) {
+    $_SESSION['checkout_error'] = 'Lengkapi nama, nomor HP, dan metode pembayaran dengan benar.';
     header('Location: checkout.php');
     exit;
 }
@@ -57,10 +66,11 @@ if (
 */
 
 $cart = $_SESSION['cart'] ?? [];
+$variantCart = $_SESSION['variant_cart'] ?? [];
 $promoCart = promoSchemaReady($pdo) ? ($_SESSION['promo_cart'] ?? []) : [];
 
 
-if (empty($cart) && empty($promoCart)) {
+if (empty($cart) && empty($variantCart) && empty($promoCart)) {
     header('Location: cart.php');
     exit;
 }
@@ -100,6 +110,24 @@ if (!empty($cart)) {
     $products = $stmt->fetchAll();
 }
 
+$variantProducts = [];
+if (!empty($variantCart)) {
+    $variantIds = array_keys($variantCart);
+    $placeholders = implode(',', array_fill(0, count($variantIds), '?'));
+    $variantStmt = $pdo->prepare("
+        SELECT pv.id AS variant_id, pv.product_id, pv.name AS variant_name,
+               pv.price AS variant_price, pv.is_available AS variant_available,
+               p.name AS product_name, p.stock, p.is_available AS product_available
+        FROM product_variants pv
+        INNER JOIN products p ON p.id = pv.product_id
+        WHERE pv.id IN ($placeholders)
+    ");
+    $variantStmt->execute($variantIds);
+    $variantProducts = $variantStmt->fetchAll();
+}
+$variantCartUsageByProduct = customerVariantCartUsage($pdo);
+$promoCartUsageByProduct = customerPromoCartUsage($pdo);
+
 $productById = [];
 foreach ($products as $product) {
     $productById[(int) $product['id']] = $product;
@@ -113,12 +141,62 @@ foreach ($cart as $productId => $quantity) {
         || (int) $product['is_available'] !== 1
         || $product['stock'] === null
         || (int) $quantity < 1
-        || (int) $quantity > (int) $product['stock']
+        || (int) $quantity
+            + (int) ($variantCartUsageByProduct[(int) $productId] ?? 0)
+            + (int) ($promoCartUsageByProduct[(int) $productId] ?? 0)
+            > (int) $product['stock']
     ) {
         $_SESSION['checkout_error'] = 'Stok produk berubah atau tidak mencukupi. Periksa kembali keranjang.';
         header('Location: checkout.php');
         exit;
     }
+}
+
+$variantQuantitiesByProduct = [];
+if (count($variantProducts) !== count($variantCart)) {
+    $_SESSION['checkout_error'] = 'Salah satu varian pada keranjang sudah tidak tersedia. Periksa kembali keranjang.';
+    header('Location: checkout.php');
+    exit;
+}
+foreach ($variantProducts as $variantProduct) {
+    $variantId = (int) $variantProduct['variant_id'];
+    $quantity = (int) ($variantCart[$variantId] ?? 0);
+    if (
+        (int) $variantProduct['variant_available'] !== 1
+        || (int) $variantProduct['product_available'] !== 1
+        || (float) $variantProduct['variant_price'] <= 0
+        || $quantity < 1
+        || $variantProduct['stock'] === null
+    ) {
+        $_SESSION['checkout_error'] = 'Varian produk berubah atau stok tidak mencukupi. Periksa kembali keranjang.';
+        header('Location: checkout.php');
+        exit;
+    }
+    $productId = (int) $variantProduct['product_id'];
+    $variantQuantitiesByProduct[$productId] = ($variantQuantitiesByProduct[$productId] ?? 0) + $quantity;
+}
+foreach ($variantQuantitiesByProduct as $productId => $variantQuantity) {
+    $productRow = null;
+    foreach ($variantProducts as $variantProduct) {
+        if ((int) $variantProduct['product_id'] === $productId) {
+            $productRow = $variantProduct;
+            break;
+        }
+    }
+    $combinedQuantity = (int) ($cart[$productId] ?? 0)
+        + $variantQuantity
+        + (int) ($promoCartUsageByProduct[$productId] ?? 0);
+    if ($productRow && $combinedQuantity > (int) $productRow['stock']) {
+        $_SESSION['checkout_error'] = 'Stok ' . $productRow['product_name'] . ' berubah atau tidak mencukupi.';
+        header('Location: checkout.php');
+        exit;
+    }
+}
+$cartStockError = customerCartStockError($pdo);
+if ($cartStockError !== null) {
+    $_SESSION['checkout_error'] = $cartStockError;
+    header('Location: checkout.php');
+    exit;
 }
 
 foreach ($promoCart as $promoId => $quantity) {
@@ -175,6 +253,11 @@ foreach ($products as $product) {
         $quantity;
 }
 
+foreach ($variantProducts as $variantProduct) {
+    $quantity = (int) ($variantCart[(int) $variantProduct['variant_id']] ?? 0);
+    $total += (float) $variantProduct['variant_price'] * $quantity;
+}
+
 foreach ($promoCart as $promoId => $quantity) {
     $promoStmt = $pdo->prepare("SELECT promo_price FROM promos WHERE id = ? LIMIT 1");
     $promoStmt->execute([(int) $promoId]);
@@ -226,7 +309,7 @@ $_SESSION['checkout']['checkout_id'] = bin2hex(random_bytes(16));
         <div class="customer-nav-track">
             <nav class="customer-nav-links" aria-label="Menu utama">
                 <a href="index.php" data-customer-nav="home">Beranda</a>
-                <a href="daftar-menu.php" data-customer-nav="menu">Menu</a>
+                <a href="menu.php" data-customer-nav="menu">Menu</a>
                 <a href="index.php#tentang" data-customer-nav="about">Tentang Kami</a>
                 <a href="index.php#kontak" data-customer-nav="contact">Kontak</a>
             </nav>
@@ -355,6 +438,7 @@ $_SESSION['checkout']['checkout_id'] = bin2hex(random_bytes(16));
 
 </main>
 
+<?php require __DIR__ . '/config/customer-footer.php'; ?>
 
 <script src="assets/js/app.js?v=<?= filemtime(__DIR__ . '/assets/js/app.js') ?>"></script>
 </body>

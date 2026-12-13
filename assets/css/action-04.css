@@ -1,0 +1,143 @@
+.customer-card-variant-select {
+    width: 100%;
+    max-width: 100%;
+    min-height: 34px;
+    margin: 5px 0 7px;
+    border: 1px solid rgba(65, 7, 9, 0.16);
+    border-radius: 8px;
+    background: #fff;
+    color: var(--brand-primary-dark);
+    font-size: 0.78rem;
+}
+
+.customer-product-card .card-body {
+    min-width: 0;
+}
+
+@media (min-width: 992px) {
+    .customer-product-cart-row[data-quick-add-form] {
+        flex-wrap: nowrap;
+        width: auto;
+        max-width: 100%;
+    }
+
+    .customer-product-buy-row {
+        width: 100%;
+        min-width: 0;
+        align-items: center;
+    }
+
+    .customer-product-buy-row .customer-product-price {
+        flex: 1 1 auto;
+        min-width: 0;
+        white-space: nowrap;
+    }
+
+    .customer-product-buy-row .customer-product-price .small {
+        display: block;
+        line-height: 1.1;
+        white-space: nowrap;
+    }
+
+    .customer-product-buy-row .customer-product-price strong {
+        display: block;
+        line-height: 1.2;
+        white-space: nowrap;
+    }
+
+    .customer-product-buy-row .customer-product-cart-row {
+        flex: 0 0 auto;
+        min-width: 0;
+    }
+
+    .customer-product-buy-row .customer-quantity-control {
+        flex: 0 0 auto;
+    }
+
+    .customer-product-buy-row .customer-cart-icon-button {
+        flex: 0 0 38px;
+    }
+}
+
+.a04-reward-image {
+    width: 100%;
+    height: 150px;
+    border-radius: 10px;
+    object-fit: cover;
+}
+
+.a04-reward-card .card-body {
+    min-width: 0;
+}
+
+.a04-reward-placeholder {
+    display: grid;
+    place-items: center;
+    background: #f1ece9;
+    color: #756a68;
+    font-size: 2.2rem;
+}
+
+.a04-membership-card {
+    overflow: hidden;
+    padding: 22px;
+    border: 1px solid rgba(65, 7, 9, 0.12);
+    border-radius: 14px;
+    box-shadow: 0 8px 24px rgba(65, 7, 9, 0.08);
+}
+
+.a04-membership-brand {
+    display: block;
+    margin-bottom: 5px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+}
+
+.a04-membership-icon {
+    font-size: 2.6rem;
+    line-height: 1;
+}
+
+.a04-membership-bronze {
+    background: linear-gradient(135deg, #8f4f28, #b86f42);
+    color: #fff;
+}
+
+.a04-membership-silver {
+    background: linear-gradient(135deg, #596168, #aeb7be);
+    color: #fff;
+}
+
+.a04-membership-gold {
+    background: linear-gradient(135deg, #8a5d08, #d8a72f);
+    color: #fff;
+}
+
+.a04-membership-card .progress {
+    height: 8px;
+    background: rgba(255, 255, 255, 0.38);
+}
+
+.a04-membership-card .progress-bar {
+    background: #fff;
+}
+
+.customer-product-detail-card .product-detail-media,
+.customer-product-detail-card .product-detail-image {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.customer-product-detail-card .product-detail-image {
+    height: auto;
+    max-height: 520px;
+    aspect-ratio: auto;
+    object-fit: contain;
+}
+
+@media (max-width: 991.98px) {
+    .customer-product-detail-card .product-detail-image {
+        max-height: 420px;
+    }
+}

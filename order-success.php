@@ -28,6 +28,7 @@ if (!customerCsrfValidate($_POST['csrf_token'] ?? null)) {
 $checkout = $_SESSION['checkout'] ?? null;
 
 $cart = $_SESSION['cart'] ?? [];
+$variantCart = $_SESSION['variant_cart'] ?? [];
 $promoCart = promoSchemaReady($pdo) ? ($_SESSION['promo_cart'] ?? []) : [];
 
 $postedCheckoutId = (string) ($_POST['checkout_id'] ?? '');
@@ -43,7 +44,7 @@ if (!empty($_SESSION['last_order']['checkout_id'])
 }
 
 
-if (!$checkout || (empty($cart) && empty($promoCart))) {
+if (!$checkout || (empty($cart) && empty($variantCart) && empty($promoCart))) {
 
     header('Location: menu.php');
     exit;
@@ -79,7 +80,7 @@ if (!empty($cart)) {
     $productIds = array_keys($cart);
     $placeholders = implode(',', array_fill(0, count($productIds), '?'));
     $stmt = $pdo->prepare("
-        SELECT id, name, base_price
+        SELECT id, name, base_price, stock, is_available
         FROM products
         WHERE id IN ($placeholders)
           AND is_available = 1
@@ -88,12 +89,51 @@ if (!empty($cart)) {
     $products = $stmt->fetchAll();
 }
 
+$variantProducts = [];
+if (!empty($variantCart)) {
+    $variantIds = array_keys($variantCart);
+    $placeholders = implode(',', array_fill(0, count($variantIds), '?'));
+    $variantStmt = $pdo->prepare("
+        SELECT pv.id AS variant_id, pv.product_id, pv.name AS variant_name,
+               pv.price AS variant_price, pv.is_available AS variant_available,
+               p.name AS product_name, p.stock, p.is_available AS product_available
+        FROM product_variants pv
+        INNER JOIN products p ON p.id = pv.product_id
+        WHERE pv.id IN ($placeholders)
+    ");
+    $variantStmt->execute($variantIds);
+    $variantProducts = $variantStmt->fetchAll();
+}
+$variantCartUsageByProduct = customerVariantCartUsage($pdo);
+$promoCartUsageByProduct = customerPromoCartUsage($pdo);
 
-if (empty($products) && empty($promoCart)) {
+if (empty($products) && empty($variantProducts) && empty($promoCart)) {
 
     header('Location: cart.php');
     exit;
 
+}
+
+if (count($products) !== count($cart)) {
+    $_SESSION['checkout_error'] = 'Salah satu menu pada keranjang sudah tidak tersedia.';
+    header('Location: checkout.php');
+    exit;
+}
+foreach ($products as $product) {
+    $productId = (int) $product['id'];
+    $requiredStock = (int) ($cart[$productId] ?? 0)
+        + (int) ($variantCartUsageByProduct[$productId] ?? 0)
+        + (int) ($promoCartUsageByProduct[$productId] ?? 0);
+    if (
+        (int) $product['is_available'] !== 1
+        || $product['stock'] === null
+        || $requiredStock < 1
+        || $requiredStock > (int) $product['stock']
+    ) {
+        $_SESSION['checkout_error'] = 'Stok menu berubah atau tidak mencukupi. Periksa kembali keranjang.';
+        header('Location: checkout.php');
+        exit;
+    }
 }
 
 
@@ -122,6 +162,52 @@ foreach ($products as $product) {
 
 
     $total += $subtotal;
+}
+
+$variantQuantitiesByProduct = [];
+if (count($variantProducts) !== count($variantCart)) {
+    $_SESSION['checkout_error'] = 'Salah satu varian pada keranjang sudah tidak tersedia. Periksa kembali keranjang.';
+    header('Location: checkout.php');
+    exit;
+}
+foreach ($variantProducts as $variantProduct) {
+    $variantId = (int) $variantProduct['variant_id'];
+    $quantity = (int) ($variantCart[$variantId] ?? 0);
+    if (
+        (int) $variantProduct['variant_available'] !== 1
+        || (int) $variantProduct['product_available'] !== 1
+        || (float) $variantProduct['variant_price'] <= 0
+        || $quantity < 1
+        || $variantProduct['stock'] === null
+    ) {
+        $_SESSION['checkout_error'] = 'Varian produk berubah atau stok tidak mencukupi. Periksa kembali keranjang.';
+        header('Location: checkout.php');
+        exit;
+    }
+    $productId = (int) $variantProduct['product_id'];
+    $variantQuantitiesByProduct[$productId] = ($variantQuantitiesByProduct[$productId] ?? 0) + $quantity;
+    $total += (float) $variantProduct['variant_price'] * $quantity;
+}
+foreach ($variantQuantitiesByProduct as $productId => $variantQuantity) {
+    foreach ($variantProducts as $variantProduct) {
+        if ((int) $variantProduct['product_id'] === $productId) {
+            $combinedQuantity = (int) ($cart[$productId] ?? 0)
+                + $variantQuantity
+                + (int) ($promoCartUsageByProduct[$productId] ?? 0);
+            if ($combinedQuantity > (int) $variantProduct['stock']) {
+                $_SESSION['checkout_error'] = 'Stok ' . $variantProduct['product_name'] . ' berubah atau tidak mencukupi.';
+                header('Location: checkout.php');
+                exit;
+            }
+            break;
+        }
+    }
+}
+$cartStockError = customerCartStockError($pdo);
+if ($cartStockError !== null) {
+    $_SESSION['checkout_error'] = $cartStockError;
+    header('Location: checkout.php');
+    exit;
 }
 
 $promoDetails = [];
@@ -342,6 +428,31 @@ try {
 
     }
 
+    $variantItemStmt = $pdo->prepare("
+        INSERT INTO order_items (
+            order_id, product_id, variant_id, product_name_snapshot,
+            variant_name_snapshot, quantity, unit_price, subtotal, notes
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
+    ");
+    foreach ($variantProducts as $variantProduct) {
+        $quantity = (int) ($variantCart[(int) $variantProduct['variant_id']] ?? 0);
+        if ($quantity < 1) {
+            continue;
+        }
+        $subtotal = (float) $variantProduct['variant_price'] * $quantity;
+        $variantItemStmt->execute([
+            $orderId,
+            (int) $variantProduct['product_id'],
+            (int) $variantProduct['variant_id'],
+            $variantProduct['product_name'],
+            $variantProduct['variant_name'],
+            $quantity,
+            (float) $variantProduct['variant_price'],
+            $subtotal
+        ]);
+    }
+
     foreach ($promoDetails as $promoDetail) {
         $promo = $promoDetail['promo'];
         $promoQuantity = $promoDetail['quantity'];
@@ -453,6 +564,7 @@ if (!in_array(
 */
 
 $_SESSION['cart'] = [];
+$_SESSION['variant_cart'] = [];
 $_SESSION['promo_cart'] = [];
 
 unset($_SESSION['seller_note']);
@@ -518,7 +630,7 @@ $order = $_SESSION['last_order'];
         <div class="customer-nav-track">
             <nav class="customer-nav-links" aria-label="Menu utama">
                 <a href="index.php" data-customer-nav="home">Beranda</a>
-                <a href="daftar-menu.php" data-customer-nav="menu">Menu</a>
+                <a href="menu.php" data-customer-nav="menu">Menu</a>
                 <a href="index.php#tentang" data-customer-nav="about">Tentang Kami</a>
                 <a href="index.php#kontak" data-customer-nav="contact">Kontak</a>
             </nav>
@@ -651,6 +763,7 @@ $order = $_SESSION['last_order'];
 
 </main>
 
+<?php require __DIR__ . '/config/customer-footer.php'; ?>
 
 <script src="assets/js/app.js?v=<?= filemtime(__DIR__ . '/assets/js/app.js') ?>"></script>
 </body>

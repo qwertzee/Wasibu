@@ -6,6 +6,7 @@ require_once __DIR__ . '/auth.php';
 require_once '../config/navigation.php';
 require '../config/database.php';
 
+$refundReportingReady = (bool) $pdo->query("SHOW TABLES LIKE 'refund_records'")->fetchColumn();
 $reportType = ($_GET['type'] ?? 'daily') === 'monthly' ? 'monthly' : 'daily';
 $selectedDate = isset($_GET['date']) && is_string($_GET['date'])
     ? $_GET['date']
@@ -49,10 +50,10 @@ $salesStmt = $pdo->prepare("
     LEFT JOIN (
         SELECT order_id, MAX(paid_at) AS paid_at, MAX(amount) AS amount
         FROM payments
-        WHERE status = 'paid'
+        WHERE status IN ('paid', 'refunded')
         GROUP BY order_id
     ) payment_times ON payment_times.order_id = o.id
-    WHERE o.payment_status = 'paid'
+    WHERE o.payment_status IN ('paid', 'refunded')
       AND COALESCE(payment_times.paid_at, o.updated_at, o.created_at) >= ?
       AND COALESCE(payment_times.paid_at, o.updated_at, o.created_at) < ?
     GROUP BY DATE(COALESCE(payment_times.paid_at, o.updated_at, o.created_at))
@@ -79,10 +80,10 @@ $detailStmt = $pdo->prepare("
     LEFT JOIN (
         SELECT order_id, MAX(paid_at) AS paid_at, MAX(amount) AS amount
         FROM payments
-        WHERE status = 'paid'
+        WHERE status IN ('paid', 'refunded')
         GROUP BY order_id
     ) payment_times ON payment_times.order_id = o.id
-    WHERE o.payment_status = 'paid'
+    WHERE o.payment_status IN ('paid', 'refunded')
       AND COALESCE(payment_times.paid_at, o.updated_at, o.created_at) >= ?
       AND COALESCE(payment_times.paid_at, o.updated_at, o.created_at) < ?
     ORDER BY transaction_date DESC, o.id DESC
@@ -96,12 +97,29 @@ $bestSellerStmt = $pdo->query("
         SUM(oi.quantity) AS quantity_sold
     FROM order_items oi
     INNER JOIN orders o ON o.id = oi.order_id
-    WHERE o.payment_status = 'paid'
+    WHERE o.payment_status IN ('paid', 'refunded')
     GROUP BY oi.product_id, oi.product_name_snapshot
     ORDER BY quantity_sold DESC, product_name ASC
     LIMIT 10
 ");
 $bestSellingProducts = $bestSellerStmt->fetchAll();
+
+$refundSummary = ['refund_count' => 0, 'refund_total' => 0.0];
+$refundTransactions = [];
+if ($refundReportingReady) {
+    $refundSummaryStmt = $pdo->prepare('SELECT COUNT(*) AS refund_count, COALESCE(SUM(amount),0) AS refund_total FROM refund_records WHERE created_at >= ? AND created_at < ?');
+    $refundSummaryStmt->execute([$rangeStart, $rangeEnd]);
+    $refundSummary = $refundSummaryStmt->fetch();
+    $refundDetailsStmt = $pdo->prepare("
+        SELECT r.created_at, o.order_code, o.customer_name, r.amount, r.reference_no
+        FROM refund_records r
+        JOIN orders o ON o.id = r.order_id
+        WHERE r.created_at >= ? AND r.created_at < ?
+        ORDER BY r.created_at DESC, r.id DESC
+    ");
+    $refundDetailsStmt->execute([$rangeStart, $rangeEnd]);
+    $refundTransactions = $refundDetailsStmt->fetchAll();
+}
 
 ?>
 <!DOCTYPE html>
@@ -163,6 +181,13 @@ $bestSellingProducts = $bestSellerStmt->fetchAll();
                     <div class="text-secondary">Total Pendapatan</div>
                     <div class="fw-bold fs-4">Rp<?= number_format($reportRevenue, 0, ',', '.') ?></div>
                 </div>
+                <?php if ($refundReportingReady): ?>
+                    <div class="col-sm-6">
+                        <div class="text-secondary">Refund manual tercatat</div>
+                        <div class="fw-bold fs-4">Rp<?= number_format((float) $refundSummary['refund_total'], 0, ',', '.') ?></div>
+                        <small class="text-secondary"><?= (int) $refundSummary['refund_count'] ?> transfer dicatat terpisah</small>
+                    </div>
+                <?php endif; ?>
             </div>
 
             <div class="table-responsive">
@@ -214,7 +239,7 @@ $bestSellingProducts = $bestSellerStmt->fetchAll();
                                 <td><?= htmlspecialchars($transaction['order_code']) ?></td>
                                 <td><?= htmlspecialchars($transaction['customer_name']) ?></td>
                                 <td class="text-end">Rp<?= number_format((float) $transaction['payment_total'], 0, ',', '.') ?></td>
-                                <td><span class="badge text-bg-success">PAID</span></td>
+                                <td><span class="badge <?= $transaction['payment_status'] === 'refunded' ? 'text-bg-secondary' : 'text-bg-success' ?>"><?= htmlspecialchars(strtoupper($transaction['payment_status'])) ?></span></td>
                             </tr>
                         <?php endforeach; ?>
                     <?php else: ?>
@@ -225,6 +250,32 @@ $bestSellingProducts = $bestSellerStmt->fetchAll();
             </div>
         </div>
     </section>
+
+    <?php if ($refundReportingReady): ?>
+        <section class="card admin-order-card shadow-sm mb-5">
+            <div class="card-body p-4">
+                <h4 class="fw-bold mb-1">Refund Manual</h4>
+                <p class="text-secondary small">Refund dicatat terpisah menurut tanggal pencatatan; omzet di atas tetap mencerminkan transaksi pembayaran historis.</p>
+                <div class="table-responsive">
+                    <table class="table admin-table align-middle mb-0">
+                        <thead><tr><th>Tanggal</th><th>Kode Order / Invoice</th><th>Nama Customer</th><th>Referensi</th><th class="text-end">Jumlah</th></tr></thead>
+                        <tbody>
+                        <?php foreach ($refundTransactions as $refund): ?>
+                            <tr>
+                                <td><?= date('d/m/Y H:i', strtotime($refund['created_at'])) ?></td>
+                                <td><?= htmlspecialchars($refund['order_code'], ENT_QUOTES, 'UTF-8') ?></td>
+                                <td><?= htmlspecialchars($refund['customer_name'], ENT_QUOTES, 'UTF-8') ?></td>
+                                <td><?= htmlspecialchars($refund['reference_no'] ?: '—', ENT_QUOTES, 'UTF-8') ?></td>
+                                <td class="text-end">Rp<?= number_format((float) $refund['amount'], 0, ',', '.') ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                        <?php if (!$refundTransactions): ?><tr><td colspan="5" class="text-center text-secondary py-4">Tidak ada refund yang dicatat pada periode ini.</td></tr><?php endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    <?php endif; ?>
 
     <section class="card admin-order-card shadow-sm">
         <div class="card-body p-4">

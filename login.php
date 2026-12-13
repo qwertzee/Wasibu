@@ -69,6 +69,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             <button class="btn btn-dark w-100 rounded-pill py-3" type="submit">Login</button>
                         </form>
                         <p class="text-center mt-3 mb-0">Belum punya akun? <a href="register.php">Daftar</a></p>
+                        <p class="text-center small mt-2 mb-0"><a href="privacy.php">Kebijakan Privasi</a></p>
                         <a class="customer-back-home" href="<?= htmlspecialchars(wasibuUrl('index.php'), ENT_QUOTES, 'UTF-8') ?>">← Kembali ke Beranda</a>
                     </div>
                 </div>

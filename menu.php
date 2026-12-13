@@ -2,6 +2,7 @@
 
 require_once 'config/navigation.php';
 require 'config/database.php';
+require_once 'config/customer.php';
 
 
 /*
@@ -121,6 +122,14 @@ $productQuery = $pdo->prepare($sql);
 $productQuery->execute($params);
 
 $products = $productQuery->fetchAll();
+$wishlistProductIds = [];
+$variantCartUsageByProduct = customerVariantCartUsage($pdo);
+$promoCartUsageByProduct = customerPromoCartUsage($pdo);
+if (!empty($_SESSION['customer_id']) && customerWishlistSchemaReady($pdo)) {
+    $wishlistQuery = $pdo->prepare('SELECT product_id FROM customer_wishlist WHERE customer_id = ?');
+    $wishlistQuery->execute([(int) $_SESSION['customer_id']]);
+    $wishlistProductIds = array_map('intval', $wishlistQuery->fetchAll(PDO::FETCH_COLUMN));
+}
 
 ?>
 <!DOCTYPE html>
@@ -144,6 +153,7 @@ $products = $productQuery->fetchAll();
         href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
         rel="stylesheet"
     >
+    <link href="assets/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
 
 
     <!-- CSS Kita -->
@@ -152,6 +162,7 @@ $products = $productQuery->fetchAll();
         rel="stylesheet"
         href="assets/css/style.css?v=<?= filemtime(__DIR__ . '/assets/css/style.css') ?>"
     >
+    <link rel="stylesheet" href="assets/css/action-04.css">
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -169,7 +180,7 @@ $products = $productQuery->fetchAll();
         <div class="customer-nav-track">
             <nav class="customer-nav-links" aria-label="Menu utama">
                 <a href="index.php" data-customer-nav="home">Beranda</a>
-                <a href="daftar-menu.php" data-customer-nav="menu">Menu</a>
+                <a href="menu.php" data-customer-nav="menu">Menu</a>
                 <a href="index.php#tentang" data-customer-nav="about">Tentang Kami</a>
                 <a href="index.php#kontak" data-customer-nav="contact">Kontak</a>
             </nav>
@@ -271,7 +282,7 @@ $products = $productQuery->fetchAll();
 
 
         <a
-            href="menu.php"
+            href="menu.php<?= $search !== '' ? '?search=' . rawurlencode($search) : '' ?>"
             class="btn rounded-pill
             <?= $categoryId === 0
                 ? 'btn-dark'
@@ -288,7 +299,7 @@ $products = $productQuery->fetchAll();
 
 
             <a
-                href="menu.php?category=<?= $category['id'] ?>"
+                href="menu.php?category=<?= (int) $category['id'] ?><?= $search !== '' ? '&amp;search=' . rawurlencode($search) : '' ?>"
                 class="btn rounded-pill
                 <?= $categoryId === (int) $category['id']
                     ? 'btn-dark'
@@ -353,236 +364,7 @@ $products = $productQuery->fetchAll();
 
 
             <?php foreach ($products as $product): ?>
-
-
-                <div class="col-12 col-sm-6 col-lg-4 col-xl-3">
-
-
-                    <div class="card product-card h-100 <?= (int) $product['stock'] <= 0 ? 'is-stock-out' : '' ?>">
-
-<!-- IMAGE OTOMATIS DARI SLUG -->
-
-<div class="product-media">
-
-<?php
-
-$imagePath = "assets/images/products/" . $product['slug'] . ".jpg";
-
-?>
-
-
-<?php if (file_exists($imagePath)): ?>
-
-
-    <img
-        src="<?= htmlspecialchars($imagePath) ?>"
-        class="product-image"
-        alt="<?= htmlspecialchars($product['name']) ?>"
-        loading="lazy"
-    >
-
-
-<?php elseif (!empty($product['image'])): ?>
-
-
-    <img
-        src="assets/images/products/<?= htmlspecialchars($product['image']) ?>"
-        class="product-image"
-        alt="<?= htmlspecialchars($product['name']) ?>"
-        loading="lazy"
-    >
-
-
-<?php else: ?>
-
-
-    <div class="product-placeholder">
-
-        <div>
-
-            <div class="placeholder-icon">
-                🍽️
-            </div>
-
-            <small>
-                Foto segera tersedia
-            </small>
-
-        </div>
-
-    </div>
-
-
-<?php endif; ?>
-</div>
-                        <!-- BODY -->
-
-                        <div class="card-body d-flex flex-column">
-
-
-                            <div class="mb-2">
-
-
-                                <span class="product-category">
-
-                                    <?= htmlspecialchars(
-                                        $product['category_name']
-                                    ) ?>
-
-                                </span>
-
-
-                                <?php if ($product['is_featured']): ?>
-
-                                    <span
-                                        class="badge text-bg-warning ms-1"
-                                    >
-                                        Favorit
-                                    </span>
-
-                                <?php endif; ?>
-
-
-                            </div>
-
-
-
-                            <h5 class="card-title fw-bold">
-
-                                <?= htmlspecialchars(
-                                    $product['name']
-                                ) ?>
-
-                            </h5>
-
-
-
-                            <p class="product-description">
-
-                                <?= htmlspecialchars(
-                                    $product['description']
-                                ) ?>
-
-                            </p>
-
-
-
-                            <div class="mt-auto">
-
-
-                                <!-- Harga -->
-
-
-                                <?php if (
-                                    (int) $product['variant_count'] > 0
-                                ): ?>
-
-
-                                    <?php if (
-                                        $product['min_variant_price']
-                                        ==
-                                        $product['max_variant_price']
-                                    ): ?>
-
-
-                                        <div class="product-price">
-
-                                            Rp<?= number_format(
-                                                $product['min_variant_price'],
-                                                0,
-                                                ',',
-                                                '.'
-                                            ) ?>
-
-                                        </div>
-
-
-                                    <?php else: ?>
-
-
-                                        <small class="text-secondary">
-                                            Mulai dari
-                                        </small>
-
-
-                                        <div class="product-price">
-
-                                            Rp<?= number_format(
-                                                $product['min_variant_price'],
-                                                0,
-                                                ',',
-                                                '.'
-                                            ) ?>
-
-                                        </div>
-
-
-                                    <?php endif; ?>
-
-
-                                <?php else: ?>
-
-
-                                    <?php if (
-                                        !empty($product['compare_at_price'])
-                                    ): ?>
-
-
-                                        <small
-                                            class="text-decoration-line-through text-secondary"
-                                        >
-
-                                            Rp<?= number_format(
-                                                $product['compare_at_price'],
-                                                0,
-                                                ',',
-                                                '.'
-                                            ) ?>
-
-                                        </small>
-
-
-                                    <?php endif; ?>
-
-
-                                    <div class="product-price">
-
-                                        Rp<?= number_format(
-                                            $product['base_price'],
-                                            0,
-                                            ',',
-                                            '.'
-                                        ) ?>
-
-                                    </div>
-
-
-                                <?php endif; ?>
-
-
-
-                                <?php if ((int) $product['stock'] > 0): ?>
-                                    <a
-                                        href="product.php?id=<?= $product['id'] ?>"
-                                        class="btn btn-dark w-100 mt-3"
-                                    >Lihat Detail</a>
-                                <?php else: ?>
-                                    <button type="button" class="stock-disabled-action w-100 mt-3" disabled>Stok Habis</button>
-                                <?php endif; ?>
-
-
-                            </div>
-
-
-                        </div>
-
-
-                    </div>
-
-
-                </div>
-
-
+                <div class="col-6 col-md-4 col-lg-3"><?php include __DIR__ . '/components/customer-product-card.php'; ?></div>
             <?php endforeach; ?>
 
 
@@ -626,17 +408,8 @@ $imagePath = "assets/images/products/" . $product['slug'] . ".jpg";
 
 
 
-<footer class="border-top bg-white">
-
-    <div
-        class="container text-center py-4 text-secondary"
-    >
-
-        WASIBU • Dahar Minum Ngopi Bareng
-
-    </div>
-
-</footer>
+<?php require __DIR__ . '/config/customer-footer.php'; ?>
+<div class="customer-action-toast" role="status" aria-live="polite" data-customer-toast></div>
 
 <!-- Bootstrap -->
 

@@ -4,6 +4,7 @@ session_start();
 
 require_once 'config/navigation.php';
 require 'config/database.php';
+require_once 'config/customer.php';
 
 $cart = $_SESSION['cart'] ?? [];
 
@@ -22,6 +23,9 @@ $favoriteProductsQuery = $pdo->prepare("
         p.name,
         p.slug,
         p.image,
+        p.description,
+        p.is_available,
+        p.is_featured,
         p.base_price,
         p.compare_at_price,
         p.stock,
@@ -41,6 +45,31 @@ $favoriteProductsQuery = $pdo->prepare("
 ");
 $favoriteProductsQuery->execute(array_merge($favoriteProductNames, $favoriteProductNames));
 $favoriteProducts = $favoriteProductsQuery->fetchAll();
+$wishlistProductIds = [];
+$variantCartUsageByProduct = customerVariantCartUsage($pdo);
+$promoCartUsageByProduct = customerPromoCartUsage($pdo);
+$latestArticles = [];
+try {
+    $articlesTable = $pdo->query("SHOW TABLES LIKE 'articles'");
+    if ($articlesTable->fetchColumn()) {
+        $latestArticlesStmt = $pdo->prepare("
+            SELECT id, title, slug, category, excerpt, thumbnail, published_at
+            FROM articles
+            WHERE status = 'published' AND published_at IS NOT NULL
+            ORDER BY published_at DESC, id DESC
+            LIMIT 3
+        ");
+        $latestArticlesStmt->execute();
+        $latestArticles = $latestArticlesStmt->fetchAll();
+    }
+} catch (PDOException $exception) {
+    $latestArticles = [];
+}
+if (!empty($_SESSION['customer_id']) && customerWishlistSchemaReady($pdo)) {
+    $wishlistQuery = $pdo->prepare('SELECT product_id FROM customer_wishlist WHERE customer_id = ?');
+    $wishlistQuery->execute([(int) $_SESSION['customer_id']]);
+    $wishlistProductIds = array_map('intval', $wishlistQuery->fetchAll(PDO::FETCH_COLUMN));
+}
 
 $heroSlides = [
     [
@@ -49,7 +78,7 @@ $heroSlides = [
         'alt' => 'Pemandangan Wasibu Cafe',
         'title' => 'WASIBU',
         'description' => 'Nikmati suasana Wasibu dan temukan menu favoritmu.',
-        'target' => 'daftar-menu.php',
+        'target' => 'menu.php',
         'primaryButton' => 'Lihat Menu'
     ],
     [
@@ -95,6 +124,7 @@ $heroSlides = [
 
     <!-- CSS utama -->
     <link href="assets/css/style.css?v=<?= filemtime(__DIR__ . '/assets/css/style.css') ?>" rel="stylesheet">
+    <link href="assets/css/action-04.css" rel="stylesheet">
 </head>
 
 <body class="customer-app">
@@ -105,7 +135,7 @@ $heroSlides = [
             <div class="customer-nav-track">
                 <nav class="customer-nav-links" aria-label="Menu utama">
                     <a href="index.php" data-customer-nav="home">Beranda</a>
-                    <a href="daftar-menu.php" data-customer-nav="menu">Menu</a>
+                    <a href="menu.php" data-customer-nav="menu">Menu</a>
                     <a href="index.php#tentang" data-customer-nav="about">Tentang Kami</a>
                     <a href="index.php#kontak" data-customer-nav="contact">Kontak</a>
                 </nav>
@@ -170,50 +200,16 @@ $heroSlides = [
                     <h2 id="customer-favorites-title">Menu Favorit</h2>
                     <p>Menu pilihan untuk menemani waktu makan dan santai.</p>
                 </div>
-                <a href="daftar-menu.php" class="customer-section-link">Lihat semua menu <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+                <a href="menu.php" class="customer-section-link">Lihat semua menu <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
             </div>
 
             <div class="row g-3 g-lg-4">
                 <?php foreach ($favoriteProducts as $favoriteProduct): ?>
                     <?php
-                    $favoriteImagePath = !empty($favoriteProduct['image'])
-                        ? 'assets/images/products/' . $favoriteProduct['image']
-                        : 'assets/images/products/' . $favoriteProduct['slug'] . '.jpg';
-                    $favoriteStockOut = (int) $favoriteProduct['stock'] <= 0;
+                    $product = $favoriteProduct;
                     ?>
                     <div class="col-6 col-md-4 col-lg-3">
-                        <article class="card favorite-product-card h-100 <?= $favoriteStockOut ? 'is-stock-out' : '' ?>">
-                            <div class="favorite-product-media">
-                                <?php if (file_exists($favoriteImagePath)): ?>
-                                    <img
-                                        src="<?= htmlspecialchars($favoriteImagePath) ?>"
-                                        alt="<?= htmlspecialchars($favoriteProduct['name']) ?>"
-                                        loading="lazy"
-                                    >
-                                <?php else: ?>
-                                    <div class="favorite-product-placeholder" aria-hidden="true"><i class="bi bi-cup-hot"></i></div>
-                                <?php endif; ?>
-                                <?php if ($favoriteStockOut): ?>
-                                    <span class="favorite-stock-badge">Stok Habis</span>
-                                <?php endif; ?>
-                            </div>
-                            <div class="card-body d-flex flex-column">
-                                <span class="favorite-product-category"><?= htmlspecialchars($favoriteProduct['category_name']) ?></span>
-                                <h3><?= htmlspecialchars($favoriteProduct['name']) ?></h3>
-                                <div class="favorite-product-price">
-                                    <?php if ((int) $favoriteProduct['variant_count'] > 0): ?>
-                                        Rp<?= number_format((float) $favoriteProduct['min_variant_price'], 0, ',', '.') ?>
-                                    <?php else: ?>
-                                        Rp<?= number_format((float) $favoriteProduct['base_price'], 0, ',', '.') ?>
-                                    <?php endif; ?>
-                                </div>
-                                <?php if ($favoriteStockOut): ?>
-                                    <button type="button" class="btn customer-favorite-button mt-auto" disabled>Stok Habis</button>
-                                <?php else: ?>
-                                    <a href="product.php?id=<?= (int) $favoriteProduct['id'] ?>" class="btn customer-favorite-button mt-auto">Lihat Menu</a>
-                                <?php endif; ?>
-                            </div>
-                        </article>
+                        <?php include __DIR__ . '/components/customer-product-card.php'; ?>
                     </div>
                 <?php endforeach; ?>
             </div>
@@ -773,6 +769,39 @@ $heroSlides = [
 
 </section>
 
+    <section class="customer-stories" aria-labelledby="customer-stories-title">
+        <div class="container">
+            <div class="customer-section-heading">
+                <div>
+                    <span class="wasibu-eyebrow">Kabar dari Wasibu</span>
+                    <h2 id="customer-stories-title">Cerita Wasibu</h2>
+                </div>
+                <a href="articles.php" class="customer-section-link">Lihat Semua Artikel <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+            </div>
+            <?php if (!$latestArticles): ?>
+                <p class="customer-empty-state">Belum ada artikel yang dipublikasikan.</p>
+            <?php else: ?>
+                <div class="row g-3 g-lg-4">
+                    <?php foreach ($latestArticles as $article): ?>
+                        <div class="col-12 col-md-4">
+                            <article class="customer-story-card">
+                                <?php if (!empty($article['thumbnail'])): ?>
+                                    <img src="<?= htmlspecialchars($article['thumbnail'], ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($article['title'], ENT_QUOTES, 'UTF-8') ?>" loading="lazy">
+                                <?php endif; ?>
+                                <div>
+                                    <span class="product-category"><?= htmlspecialchars($article['category'], ENT_QUOTES, 'UTF-8') ?></span>
+                                    <h3><?= htmlspecialchars($article['title'], ENT_QUOTES, 'UTF-8') ?></h3>
+                                    <p><?= htmlspecialchars(mb_strimwidth((string) $article['excerpt'], 0, 110, '...'), ENT_QUOTES, 'UTF-8') ?></p>
+                                    <a href="article.php?slug=<?= urlencode((string) $article['slug']) ?>">Baca Selengkapnya</a>
+                                </div>
+                            </article>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        </div>
+    </section>
+
     <!-- ORDER NOW -->
     <section class="wasibu-order-section">
         <div class="container text-center">
@@ -914,17 +943,8 @@ $heroSlides = [
 
 </section>
 
-    <!-- FOOTER -->
-    <footer class="wasibu-footer">
-        <div class="container text-center">
-            <h5>WASIBU</h5>
-            <p>Enjoy your favorite food and drinks with Wasibu.</p>
-
-            <p class="mb-0">
-                © 2026 Wasibu. All Rights Reserved.
-            </p>
-        </div>
-    </footer>
+    <?php require __DIR__ . '/config/customer-footer.php'; ?>
+    <div class="customer-action-toast" role="status" aria-live="polite" data-customer-toast></div>
 
     <!-- Bootstrap JS -->
     <script src="assets/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>

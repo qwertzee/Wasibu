@@ -38,6 +38,26 @@ function wasibuHomeUrl(): string
     );
 }
 
+function wasibuCustomerUnreadNotificationCount(): int
+{
+    if (empty($_SESSION['customer_id'])) {
+        return 0;
+    }
+
+    global $pdo;
+    if (!isset($pdo)) {
+        require_once __DIR__ . '/database.php';
+        global $pdo;
+    }
+    if (!$pdo->query("SHOW TABLES LIKE 'customer_notifications'")->fetchColumn()) {
+        return 0;
+    }
+
+    $stmt = $pdo->prepare('SELECT COUNT(*) FROM customer_notifications WHERE customer_id = ? AND read_at IS NULL');
+    $stmt->execute([(int) $_SESSION['customer_id']]);
+    return (int) $stmt->fetchColumn();
+}
+
 function wasibuLogoLink(string $class = 'navbar-brand'): string
 {
     return sprintf(
@@ -50,23 +70,30 @@ function wasibuLogoLink(string $class = 'navbar-brand'): string
 
 function wasibuCustomerNavActions(bool $includeOrders = true, bool $iconOnlyCart = false): string
 {
-    $cartCount = array_sum($_SESSION['cart'] ?? []);
+    $cartCount = array_sum($_SESSION['cart'] ?? []) + array_sum($_SESSION['variant_cart'] ?? []);
     $ordersUrl = htmlspecialchars(wasibuUrl('pesanan-saya.php'), ENT_QUOTES, 'UTF-8');
     $cartUrl = htmlspecialchars(wasibuUrl('cart.php'), ENT_QUOTES, 'UTF-8');
     $loginUrl = htmlspecialchars(wasibuUrl('login.php'), ENT_QUOTES, 'UTF-8');
     $registerUrl = htmlspecialchars(wasibuUrl('register.php'), ENT_QUOTES, 'UTF-8');
     $logoutUrl = htmlspecialchars(wasibuUrl('logout.php'), ENT_QUOTES, 'UTF-8');
+    $wishlistUrl = htmlspecialchars(wasibuUrl('wishlist.php'), ENT_QUOTES, 'UTF-8');
     $html = '';
     if ($includeOrders) {
         $html .= '<a href="' . $ordersUrl . '" class="customer-nav-action" data-customer-nav="orders">Pesanan Saya</a>';
+    }
+    if (!empty($_SESSION['customer_id'])) {
+        $notificationsUrl = htmlspecialchars(wasibuUrl('notifications.php'), ENT_QUOTES, 'UTF-8');
+        $unreadNotifications = wasibuCustomerUnreadNotificationCount();
+        $html .= '<a href="' . $notificationsUrl . '" class="customer-nav-action customer-notification-bell position-relative" data-customer-nav="notifications" aria-label="Notifikasi">';
+        $html .= '<i class="bi bi-bell" aria-hidden="true"></i><span class="visually-hidden">Notifikasi</span>';
+        $html .= '<span class="customer-notification-badge badge rounded-pill bg-danger position-absolute top-0 start-100 translate-middle" aria-label="' . $unreadNotifications . ' belum dibaca"' . ($unreadNotifications > 0 ? '' : ' hidden') . '>' . $unreadNotifications . '</span>';
+        $html .= '</a>';
     }
     $cartLabel = $iconOnlyCart
         ? '<span class="visually-hidden">Keranjang</span>'
         : 'Keranjang';
     $html .= '<a href="' . $cartUrl . '" class="customer-nav-action" data-customer-nav="cart" aria-label="Keranjang"><i class="bi bi-cart3" aria-hidden="true"></i>' . $cartLabel;
-    if ($cartCount > 0) {
-        $html .= '<span class="wasibu-cart-badge">' . (int) $cartCount . '</span>';
-    }
+    $html .= '<span class="wasibu-cart-badge" data-cart-count aria-live="polite"' . ($cartCount > 0 ? '' : ' hidden') . '>' . (int) $cartCount . '</span>';
     $html .= '</a>';
 
     $html .= '<details class="customer-profile-menu">';
@@ -78,6 +105,9 @@ function wasibuCustomerNavActions(bool $includeOrders = true, bool $iconOnlyCart
         }
         $username = htmlspecialchars((string) ($_SESSION['customer_username'] ?? 'Customer'), ENT_QUOTES, 'UTF-8');
         $html .= '<span class="customer-profile-username">' . $username . '</span>';
+        $html .= '<a href="' . $wishlistUrl . '" class="customer-profile-link">Menu Favorit Saya</a>';
+        $rewardsUrl = htmlspecialchars(wasibuUrl('rewards.php'), ENT_QUOTES, 'UTF-8');
+        $html .= '<a href="' . $rewardsUrl . '" class="customer-profile-link">Wasibu Rewards</a>';
         $html .= '<form method="post" action="' . $logoutUrl . '"><input type="hidden" name="csrf_token" value="' . htmlspecialchars($_SESSION['customer_csrf'], ENT_QUOTES, 'UTF-8') . '"><button type="submit" class="customer-profile-link">Keluar</button></form>';
     } else {
         $html .= '<a href="' . $loginUrl . '" class="customer-profile-link">Masuk</a>';
@@ -93,7 +123,7 @@ function wasibuCustomerMobileNavbar(): string
         ['index.php', 'home', 'bi-house-door', 'Beranda'],
         ['index.php#tentang', 'about', 'bi-info-circle', 'Tentang Kami'],
         ['index.php#kontak', 'contact', 'bi-telephone', 'Kontak'],
-        ['daftar-menu.php', 'menu', 'bi-grid', 'Menu'],
+        ['menu.php', 'menu', 'bi-grid', 'Menu'],
         ['pesanan-saya.php', 'orders', 'bi-bag-check', 'Pesanan Saya'],
     ];
 

@@ -7,6 +7,8 @@ $error = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!customerCsrfValidate($_POST['csrf_token'] ?? null)) {
         $error = 'Sesi formulir tidak valid. Silakan coba lagi.';
+    } elseif (($_POST['terms_agreement'] ?? '') !== '1') {
+        $error = 'Setujui Syarat & Ketentuan dan Kebijakan Privasi untuk membuat akun.';
     } else {
         $username = trim($_POST['username'] ?? '');
         $phone = trim($_POST['phone'] ?? '');
@@ -76,6 +78,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             <div class="mb-4">
                                 <label class="form-label fw-semibold" for="phone">Nomor HP <span class="text-secondary">(opsional)</span></label>
                                 <input type="tel" class="form-control form-control-lg" id="phone" name="phone" maxlength="30" autocomplete="tel" value="<?= htmlspecialchars($_POST['phone'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
+                            </div>
+                            <div class="form-check mb-4">
+                                <input class="form-check-input" type="checkbox" id="terms_agreement" name="terms_agreement" value="1" required>
+                                <label class="form-check-label" for="terms_agreement">
+                                    Saya menyetujui <a href="terms.php" target="_blank" rel="noopener noreferrer">Syarat &amp; Ketentuan</a>
+                                    dan telah membaca <a href="privacy.php" target="_blank" rel="noopener noreferrer">Kebijakan Privasi</a>.
+                                </label>
                             </div>
                             <button class="btn btn-dark w-100 rounded-pill py-3" type="submit">Daftar</button>
                         </form>

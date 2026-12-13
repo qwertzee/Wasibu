@@ -45,6 +45,26 @@
             <i class="bi bi-ticket-perforated" aria-hidden="true"></i>
             <span data-sidebar-label>Promo</span>
         </a>
+        <a href="articles.php" data-admin-route="articles" data-tooltip="Artikel" title="Artikel">
+            <i class="bi bi-newspaper" aria-hidden="true"></i>
+            <span data-sidebar-label>Artikel</span>
+        </a>
+        <a href="inventory.php" data-admin-route="inventory" data-tooltip="Inventaris" title="Inventaris">
+            <i class="bi bi-box-seam" aria-hidden="true"></i>
+            <span data-sidebar-label>Inventaris</span>
+        </a>
+        <a href="customers.php" data-admin-route="customers" data-tooltip="Pelanggan" title="Pelanggan">
+            <i class="bi bi-people" aria-hidden="true"></i>
+            <span data-sidebar-label>Pelanggan</span>
+        </a>
+        <a href="rewards.php" data-admin-route="rewards" data-tooltip="Wasibu Rewards" title="Wasibu Rewards">
+            <i class="bi bi-award" aria-hidden="true"></i>
+            <span data-sidebar-label>Wasibu Rewards</span>
+        </a>
+        <a href="complaints.php" data-admin-route="complaints" data-tooltip="Komplain & Refund" title="Komplain &amp; Refund">
+            <i class="bi bi-chat-square-text" aria-hidden="true"></i>
+            <span data-sidebar-label>Komplain &amp; Refund</span>
+        </a>
     </nav>
 
     <div class="admin-sidebar-footer">
@@ -85,7 +105,15 @@
             'print-report.php': 'reports',
             'finance-report.php': 'finance-report',
             'categories.php': 'categories',
-            'promos.php': 'promos'
+            'promos.php': 'promos',
+            'articles.php': 'articles',
+            'inventory.php': 'inventory',
+            'customers.php': 'customers',
+            'customer-detail.php': 'customers',
+            'rewards.php': 'rewards',
+            'complaints.php': 'complaints',
+            'complaint-detail.php': 'complaints',
+            'receipt.php': 'orders'
         };
         let collapsed = false;
 

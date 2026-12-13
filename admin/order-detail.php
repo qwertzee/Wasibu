@@ -5,6 +5,7 @@ session_start();
 require_once __DIR__ . '/auth.php';
 require_once '../config/navigation.php';
 require '../config/database.php';
+require_once '../config/action03.php';
 
 date_default_timezone_set('Asia/Jakarta');
 
@@ -59,6 +60,20 @@ if (!$order) {
     header('Location: dashboard.php');
     exit;
 
+}
+
+$action03Ready = action03TablesReady($pdo);
+$orderComplaints = [];
+if ($action03Ready) {
+    $complaintsStmt = $pdo->prepare("
+        SELECT c.id, r.status
+        FROM customer_complaints c
+        JOIN complaint_rma r ON r.complaint_id = c.id
+        WHERE c.order_id = ?
+        ORDER BY c.created_at DESC
+    ");
+    $complaintsStmt->execute([$orderId]);
+    $orderComplaints = $complaintsStmt->fetchAll();
 }
 
 
@@ -150,6 +165,8 @@ function paymentStatusLabel($status)
 
         'paid' => 'Lunas',
 
+        'refunded' => 'Refund dicatat',
+
         'failed' => 'Gagal'
 
     ];
@@ -175,6 +192,9 @@ function paymentStatusClass($status)
 
         case 'failed':
             return 'text-bg-danger';
+
+        case 'refunded':
+            return 'text-bg-secondary';
 
         default:
             return 'text-bg-secondary';
@@ -212,6 +232,7 @@ function paymentStatusClass($status)
         rel="stylesheet"
         href="../assets/css/style.css"
     >
+    <link rel="stylesheet" href="../assets/css/action-03.css">
 
 
     <style>
@@ -317,6 +338,17 @@ function paymentStatusClass($status)
                 ) ?>
 
             </span>
+
+            <?php if ($action03Ready): ?>
+                <div class="d-flex flex-wrap gap-2 mt-3">
+                    <?php if (in_array($order['payment_status'], ['paid', 'refunded'], true)): ?>
+                        <a class="btn btn-outline-dark btn-sm rounded-pill" href="receipt.php?id=<?= (int) $order['id'] ?>">Lihat Nota</a>
+                    <?php endif; ?>
+                    <?php if ($orderComplaints): ?>
+                        <a class="btn btn-outline-dark btn-sm rounded-pill" href="complaints.php">Komplain (<?= count($orderComplaints) ?>)</a>
+                    <?php endif; ?>
+                </div>
+            <?php endif; ?>
 
         </div>
 
@@ -656,6 +688,12 @@ function paymentStatusClass($status)
 
                             <input
                                 type="hidden"
+                                name="csrf_token"
+                                value="<?= action03Esc(action03CsrfToken('admin')) ?>"
+                            >
+
+                            <input
+                                type="hidden"
                                 name="order_id"
                                 value="<?= $order['id'] ?>"
                             >
@@ -723,6 +761,12 @@ function paymentStatusClass($status)
                         method="POST"
                     >
 
+
+                        <input
+                            type="hidden"
+                            name="csrf_token"
+                            value="<?= action03Esc(action03CsrfToken('admin')) ?>"
+                        >
 
                         <input
                             type="hidden"

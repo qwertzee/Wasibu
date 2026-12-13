@@ -5,6 +5,7 @@ session_start();
 require_once __DIR__ . '/auth.php';
 require '../config/database.php';
 
+$refundReportingReady = (bool) $pdo->query("SHOW TABLES LIKE 'refund_records'")->fetchColumn();
 $reportType = ($_GET['type'] ?? 'daily') === 'monthly' ? 'monthly' : 'daily';
 $selectedDate = isset($_GET['date']) && is_string($_GET['date'])
     ? $_GET['date']
@@ -48,10 +49,10 @@ $salesStmt = $pdo->prepare("
     LEFT JOIN (
         SELECT order_id, MAX(paid_at) AS paid_at, MAX(amount) AS amount
         FROM payments
-        WHERE status = 'paid'
+        WHERE status IN ('paid', 'refunded')
         GROUP BY order_id
     ) payment_times ON payment_times.order_id = o.id
-    WHERE o.payment_status = 'paid'
+    WHERE o.payment_status IN ('paid', 'refunded')
       AND COALESCE(payment_times.paid_at, o.updated_at, o.created_at) >= ?
       AND COALESCE(payment_times.paid_at, o.updated_at, o.created_at) < ?
     GROUP BY DATE(COALESCE(payment_times.paid_at, o.updated_at, o.created_at))
@@ -78,10 +79,10 @@ $detailStmt = $pdo->prepare("
     LEFT JOIN (
         SELECT order_id, MAX(paid_at) AS paid_at, MAX(amount) AS amount
         FROM payments
-        WHERE status = 'paid'
+        WHERE status IN ('paid', 'refunded')
         GROUP BY order_id
     ) payment_times ON payment_times.order_id = o.id
-    WHERE o.payment_status = 'paid'
+    WHERE o.payment_status IN ('paid', 'refunded')
       AND COALESCE(payment_times.paid_at, o.updated_at, o.created_at) >= ?
       AND COALESCE(payment_times.paid_at, o.updated_at, o.created_at) < ?
     ORDER BY transaction_date DESC, o.id DESC
@@ -95,12 +96,29 @@ $bestSellerStmt = $pdo->query("
         SUM(oi.quantity) AS quantity_sold
     FROM order_items oi
     INNER JOIN orders o ON o.id = oi.order_id
-    WHERE o.payment_status = 'paid'
+    WHERE o.payment_status IN ('paid', 'refunded')
     GROUP BY oi.product_id, oi.product_name_snapshot
     ORDER BY quantity_sold DESC, product_name ASC
     LIMIT 10
 ");
 $bestSellingProducts = $bestSellerStmt->fetchAll();
+
+$refundSummary = ['refund_count' => 0, 'refund_total' => 0.0];
+$refundTransactions = [];
+if ($refundReportingReady) {
+    $refundSummaryStmt = $pdo->prepare('SELECT COUNT(*) AS refund_count, COALESCE(SUM(amount),0) AS refund_total FROM refund_records WHERE created_at >= ? AND created_at < ?');
+    $refundSummaryStmt->execute([$rangeStart, $rangeEnd]);
+    $refundSummary = $refundSummaryStmt->fetch();
+    $refundDetailsStmt = $pdo->prepare("
+        SELECT r.created_at, o.order_code, o.customer_name, r.amount, r.reference_no
+        FROM refund_records r
+        JOIN orders o ON o.id = r.order_id
+        WHERE r.created_at >= ? AND r.created_at < ?
+        ORDER BY r.created_at DESC, r.id DESC
+    ");
+    $refundDetailsStmt->execute([$rangeStart, $rangeEnd]);
+    $refundTransactions = $refundDetailsStmt->fetchAll();
+}
 
 $printMonthNames = [
     1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
@@ -204,6 +222,12 @@ $reportUrl = 'reports.php?' . http_build_query($reportParameters);
                 <span class="summary-label">Total Pendapatan</span>
                 <span class="summary-value">Rp<?= number_format($reportRevenue, 0, ',', '.') ?></span>
             </div>
+            <?php if ($refundReportingReady): ?>
+                <div>
+                    <span class="summary-label">Refund manual tercatat (terpisah)</span>
+                    <span class="summary-value">Rp<?= number_format((float) $refundSummary['refund_total'], 0, ',', '.') ?></span>
+                </div>
+            <?php endif; ?>
         </div>
         <table>
             <thead><tr><th>Tanggal</th><th class="number">Jumlah Transaksi</th><th class="number">Total Pendapatan</th></tr></thead>
@@ -222,6 +246,28 @@ $reportUrl = 'reports.php?' . http_build_query($reportParameters);
             </tbody>
         </table>
     </section>
+
+    <?php if ($refundReportingReady): ?>
+        <section>
+            <h2>Refund Manual</h2>
+            <p class="subtitle">Dicatat berdasarkan tanggal refund; transaksi penjualan di atas tetap ditampilkan menurut pembayaran historis.</p>
+            <table>
+                <thead><tr><th>Tanggal dicatat</th><th>Kode Order / Invoice</th><th>Nama Customer</th><th>Referensi</th><th class="number">Jumlah</th></tr></thead>
+                <tbody>
+                <?php foreach ($refundTransactions as $refund): ?>
+                    <tr>
+                        <td><?= date('d/m/Y H:i', strtotime($refund['created_at'])) ?></td>
+                        <td><?= htmlspecialchars($refund['order_code'], ENT_QUOTES, 'UTF-8') ?></td>
+                        <td><?= htmlspecialchars($refund['customer_name'], ENT_QUOTES, 'UTF-8') ?></td>
+                        <td><?= htmlspecialchars($refund['reference_no'] ?: '—', ENT_QUOTES, 'UTF-8') ?></td>
+                        <td class="number">Rp<?= number_format((float) $refund['amount'], 0, ',', '.') ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                <?php if (!$refundTransactions): ?><tr><td colspan="5" class="empty">Tidak ada refund yang dicatat pada periode ini.</td></tr><?php endif; ?>
+                </tbody>
+            </table>
+        </section>
+    <?php endif; ?>
 
     <section>
         <h2>Detail Transaksi</h2>

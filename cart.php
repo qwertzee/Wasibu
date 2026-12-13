@@ -15,10 +15,12 @@ require_once 'config/promos.php';
 */
 
 $cart = $_SESSION['cart'] ?? [];
+$variantCart = $_SESSION['variant_cart'] ?? [];
 $promoCart = promoSchemaReady($pdo) ? ($_SESSION['promo_cart'] ?? []) : [];
 $promoCartItems = [];
 
 $products = [];
+$variantProducts = [];
 
 $total = 0;
 $cartError = $_SESSION['cart_error'] ?? '';
@@ -61,6 +63,26 @@ if (!empty($cart)) {
 
     $products = $stmt->fetchAll();
 
+}
+
+if (!empty($variantCart)) {
+    $variantIds = array_keys($variantCart);
+    $placeholders = implode(',', array_fill(0, count($variantIds), '?'));
+    $variantStmt = $pdo->prepare("
+        SELECT p.id AS product_id, p.name AS product_name, p.image, p.slug,
+               p.stock, p.is_available, c.name AS category_name,
+               pv.id AS variant_id, pv.name AS variant_name, pv.price AS variant_price,
+               pv.is_available AS variant_available
+        FROM product_variants pv
+        INNER JOIN products p ON p.id = pv.product_id
+        LEFT JOIN categories c ON c.id = p.category_id
+        WHERE pv.id IN ($placeholders)
+    ");
+    $variantStmt->execute($variantIds);
+    $variantProducts = $variantStmt->fetchAll();
+    if (count($variantProducts) !== count($variantCart)) {
+        $cartError = 'Salah satu varian pada keranjang sudah tidak tersedia. Kosongkan keranjang atau hapus item yang tidak tersedia.';
+    }
 }
 
 if (!empty($promoCart)) {
@@ -122,7 +144,7 @@ if (!empty($promoCart)) {
         <div class="customer-nav-track">
             <nav class="customer-nav-links" aria-label="Menu utama">
                 <a href="index.php" data-customer-nav="home">Beranda</a>
-                <a href="daftar-menu.php" data-customer-nav="menu">Menu</a>
+                <a href="menu.php" data-customer-nav="menu">Menu</a>
                 <a href="index.php#tentang" data-customer-nav="about">Tentang Kami</a>
                 <a href="index.php#kontak" data-customer-nav="contact">Kontak</a>
             </nav>
@@ -144,7 +166,7 @@ if (!empty($promoCart)) {
 
     <div class="mb-4">
 
-        <a href="daftar-menu.php" class="text-decoration-none text-secondary d-inline-flex align-items-center gap-2 mb-3">
+        <a href="menu.php" class="text-decoration-none text-secondary d-inline-flex align-items-center gap-2 mb-3">
             <i class="bi bi-arrow-left" aria-hidden="true"></i>
             Kembali ke Menu
         </a>
@@ -163,7 +185,7 @@ if (!empty($promoCart)) {
             </div>
         <?php endif; ?>
 
-        <?php if (!empty($products) || !empty($promoCartItems)): ?>
+        <?php if (!empty($products) || !empty($variantCart) || !empty($promoCartItems)): ?>
 
             <form
                 action="cart-action.php"
@@ -189,7 +211,7 @@ if (!empty($promoCart)) {
 
         <?php endif; ?>
 
-        <?php if (!empty($products) || !empty($promoCartItems)): ?>
+        <?php if (!empty($products) || !empty($variantCart) || !empty($promoCartItems)): ?>
         <div class="card border-0 shadow-sm mb-3 cart-account-card">
             <div class="card-body p-3 p-md-4">
                 <?php if (!empty($_SESSION['customer_id'])): ?>
@@ -211,7 +233,7 @@ if (!empty($promoCart)) {
     </div>
 
 
-    <?php if (!empty($products) || !empty($promoCartItems)): ?>
+    <?php if (!empty($products) || !empty($variantCart) || !empty($promoCartItems)): ?>
 
 
         <div class="row">
@@ -487,6 +509,56 @@ if (!empty($promoCart)) {
 
                 <?php endforeach; ?>
 
+                <?php foreach ($variantProducts as $variantProduct): ?>
+                    <?php
+                    $variantId = (int) $variantProduct['variant_id'];
+                    $quantity = (int) ($variantCart[$variantId] ?? 0);
+                    $subtotal = (float) $variantProduct['variant_price'] * $quantity;
+                    $total += $subtotal;
+                    ?>
+                    <div class="card border-0 shadow-sm mb-3">
+                        <div class="card-body">
+                            <div class="d-flex gap-3">
+                                <?php if (!empty($variantProduct['image'])): ?>
+                                    <img src="assets/images/products/<?= htmlspecialchars($variantProduct['image'], ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($variantProduct['product_name'], ENT_QUOTES, 'UTF-8') ?>" class="cart-product-image">
+                                <?php else: ?>
+                                    <div class="cart-product-placeholder"><i class="bi bi-cup-hot" aria-hidden="true"></i></div>
+                                <?php endif; ?>
+                                <div class="flex-grow-1">
+                                    <small class="text-secondary"><?= htmlspecialchars($variantProduct['category_name'] ?? 'Menu', ENT_QUOTES, 'UTF-8') ?></small>
+                                    <h5 class="fw-bold mb-1"><?= htmlspecialchars($variantProduct['product_name'], ENT_QUOTES, 'UTF-8') ?></h5>
+                                    <div class="small text-secondary mb-1">Varian: <?= htmlspecialchars($variantProduct['variant_name'], ENT_QUOTES, 'UTF-8') ?></div>
+                                    <div class="fw-bold">Rp<?= number_format((float) $variantProduct['variant_price'], 0, ',', '.') ?></div>
+                                    <div class="d-flex align-items-center gap-2 mt-3">
+                                        <form action="cart-action.php" method="POST" class="m-0">
+                                            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(customerCsrfToken(), ENT_QUOTES, 'UTF-8') ?>">
+                                            <input type="hidden" name="variant_id" value="<?= $variantId ?>">
+                                            <input type="hidden" name="action" value="decrease_variant">
+                                            <button type="submit" class="btn btn-outline-dark cart-qty-button" <?= $quantity <= 1 ? 'disabled' : '' ?>>−</button>
+                                        </form>
+                                        <span class="cart-quantity"><?= $quantity ?></span>
+                                        <form action="cart-action.php" method="POST" class="m-0">
+                                            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(customerCsrfToken(), ENT_QUOTES, 'UTF-8') ?>">
+                                            <input type="hidden" name="variant_id" value="<?= $variantId ?>">
+                                            <input type="hidden" name="action" value="increase_variant">
+                                            <button type="submit" class="btn btn-dark cart-qty-button">+</button>
+                                        </form>
+                                    </div>
+                                    <div class="mt-2">
+                                        <small class="text-secondary">Subtotal</small>
+                                        <div class="fw-semibold">Rp<?= number_format($subtotal, 0, ',', '.') ?></div>
+                                    </div>
+                                    <form action="cart-action.php" method="POST" class="mt-3">
+                                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(customerCsrfToken(), ENT_QUOTES, 'UTF-8') ?>">
+                                        <input type="hidden" name="variant_id" value="<?= $variantId ?>">
+                                        <input type="hidden" name="action" value="remove_variant">
+                                        <button type="submit" class="btn btn-link text-danger p-0 text-decoration-none">Batal</button>
+                                    </form>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
 
             </div>
 
@@ -609,7 +681,7 @@ if (!empty($promoCart)) {
 
 </main>
 
-
+<?php require __DIR__ . '/config/customer-footer.php'; ?>
 
 <script
     src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"

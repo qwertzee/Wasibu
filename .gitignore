@@ -3,9 +3,22 @@ config/database.php
 .env
 .env.local
 
-# Database Backups
+# Database backups
 *.sql
 *.sql.gz
+
+# Allowed database migrations
+!customer-account-migration.sql
+!wasibu2_promos_migration.sql
+!customer_promo_migration.sql
+!customer-wishlist-migration.sql
+!action-02-migration.sql
+!action-03-migration.sql
+!action-04-reward-redemption-migration.sql
+!action-04-reward-custom-migration.sql
+
+# Private files
+wasibu-private/
 
 # Temporary files
 *.log

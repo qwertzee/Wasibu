@@ -1,4 +1,15 @@
 <?php
+$query = [];
+$category = filter_input(INPUT_GET, 'category', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+if ($category) {
+    $query['category'] = $category;
+}
+$search = trim((string) ($_GET['search'] ?? ''));
+if ($search !== '') {
+    $query['search'] = $search;
+}
+header('Location: menu.php' . ($query ? '?' . http_build_query($query) : ''), true, 302);
+exit;
 
 session_start();
 
@@ -224,7 +235,7 @@ if ($categoryId > 0) {
         <div class="customer-nav-track">
             <nav class="customer-nav-links" aria-label="Menu utama">
                 <a href="index.php" data-customer-nav="home">Beranda</a>
-                <a href="daftar-menu.php" data-customer-nav="menu">Menu</a>
+                <a href="menu.php" data-customer-nav="menu">Menu</a>
                 <a href="index.php#tentang" data-customer-nav="about">Tentang Kami</a>
                 <a href="index.php#kontak" data-customer-nav="contact">Kontak</a>
             </nav>
@@ -302,7 +313,7 @@ if ($categoryId > 0) {
             <!-- Semua kategori -->
 
             <a
-                href="daftar-menu.php"
+                href="menu.php"
                 class="wasibu-category-pill
                 <?= $categoryId === 0 ? 'active' : '' ?>"
                 <?= $categoryId === 0
@@ -325,7 +336,7 @@ if ($categoryId > 0) {
                 ?>
 
                 <a
-                    href="daftar-menu.php?category=<?= (int) $category['id'] ?>"
+                    href="menu.php?category=<?= (int) $category['id'] ?>"
                     class="wasibu-category-pill
                     <?= $isActive ? 'active' : '' ?>"
                     <?= $isActive
@@ -645,7 +656,7 @@ $imagePath = "assets/images/products/" . $product['slug'] . ".jpg";
 
 
                 <a
-                    href="daftar-menu.php"
+                    href="menu.php"
                     class="wasibu-btn wasibu-btn-primary"
                 >
                     Lihat Semua Menu

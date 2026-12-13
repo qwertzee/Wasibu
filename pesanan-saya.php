@@ -5,6 +5,7 @@ session_start();
 require_once 'config/navigation.php';
 require 'config/database.php';
 require_once 'config/customer.php';
+require_once 'config/action03.php';
 
 
 /*
@@ -31,6 +32,42 @@ if (customerOrdersColumnsExist($pdo) && !empty($_SESSION['customer_id'])) {
     $stmt->execute($orderIds);
     $orders = $stmt->fetchAll();
 }
+
+$action03Ready = action03TablesReady($pdo);
+$complaintsByOrder = [];
+if ($action03Ready && !empty($_SESSION['customer_id'])) {
+    $complaintsStmt = $pdo->prepare("
+        SELECT c.order_id, c.id, r.status
+        FROM customer_complaints c
+        JOIN complaint_rma r ON r.complaint_id = c.id
+        WHERE c.customer_id = ?
+        ORDER BY c.created_at DESC
+    ");
+    $complaintsStmt->execute([(int) $_SESSION['customer_id']]);
+    foreach ($complaintsStmt->fetchAll() as $complaint) {
+        $complaintsByOrder[(int) $complaint['order_id']][] = $complaint;
+    }
+} elseif ($action03Ready) {
+    $complaintsStmt = $pdo->prepare("
+        SELECT c.order_id, c.id, r.status
+        FROM customer_complaints c
+        JOIN complaint_rma r ON r.complaint_id = c.id
+        WHERE c.customer_id IS NULL AND c.guest_token_hash = ?
+        ORDER BY c.created_at DESC
+    ");
+    $complaintsStmt->execute([customerGuestHash()]);
+    foreach ($complaintsStmt->fetchAll() as $complaint) {
+        $complaintsByOrder[(int) $complaint['order_id']][] = $complaint;
+    }
+}
+
+$complaintStatusLabels = [
+    'submitted' => 'Diajukan',
+    'reviewing' => 'Ditinjau',
+    'approved' => 'Disetujui',
+    'rejected' => 'Ditolak',
+    'completed' => 'Selesai',
+];
 
 
 /*
@@ -132,6 +169,9 @@ function customerPaymentStatus($status)
         'paid' =>
             'Lunas',
 
+        'refunded' =>
+            'Refund dicatat',
+
         'failed' =>
             'Pembayaran Gagal'
 
@@ -170,6 +210,9 @@ function paymentStatusClass($status)
         case 'failed':
             return 'text-bg-danger';
 
+        case 'refunded':
+            return 'text-bg-secondary';
+
         default:
             return 'text-bg-secondary';
 
@@ -205,6 +248,7 @@ function paymentStatusClass($status)
         rel="stylesheet"
         href="assets/css/style.css?v=<?= filemtime(__DIR__ . '/assets/css/style.css') ?>"
     >
+    <link rel="stylesheet" href="assets/css/action-03.css">
 
 </head>
 
@@ -222,7 +266,7 @@ function paymentStatusClass($status)
         <div class="customer-nav-track">
             <nav class="customer-nav-links" aria-label="Menu utama">
                 <a href="index.php" data-customer-nav="home">Beranda</a>
-                <a href="daftar-menu.php" data-customer-nav="menu">Menu</a>
+                <a href="menu.php" data-customer-nav="menu">Menu</a>
                 <a href="index.php#tentang" data-customer-nav="about">Tentang Kami</a>
                 <a href="index.php#kontak" data-customer-nav="contact">Kontak</a>
             </nav>
@@ -561,6 +605,26 @@ function paymentStatusClass($status)
 
                             </div>
 
+                            <?php if ($action03Ready): ?>
+                                <div class="d-flex flex-wrap gap-2 mt-3">
+                                    <?php if (in_array($order['payment_status'], ['paid', 'refunded'], true)): ?>
+                                        <a class="btn btn-outline-dark rounded-pill" href="receipt.php?id=<?= (int) $order['id'] ?>">Lihat Nota</a>
+                                    <?php endif; ?>
+                                    <?php if ($order['order_status'] !== 'cancelled'): ?>
+                                        <a class="btn btn-outline-dark rounded-pill" href="complaint.php?order_id=<?= (int) $order['id'] ?>">
+                                            <?= !empty($complaintsByOrder[(int) $order['id']]) ? 'Lihat / ajukan komplain' : 'Ajukan komplain' ?>
+                                        </a>
+                                    <?php endif; ?>
+                                </div>
+                                <?php if (!empty($complaintsByOrder[(int) $order['id']])): ?>
+                                    <ul class="a03-order-complaints mt-3 mb-0">
+                                        <?php foreach ($complaintsByOrder[(int) $order['id']] as $orderComplaint): ?>
+                                            <li>Komplain #<?= (int) $orderComplaint['id'] ?>: <?= htmlspecialchars($complaintStatusLabels[$orderComplaint['status']] ?? $orderComplaint['status'], ENT_QUOTES, 'UTF-8') ?></li>
+                                        <?php endforeach; ?>
+                                    </ul>
+                                <?php endif; ?>
+                            <?php endif; ?>
+
 
 
                             <!-- STATUS MESSAGE -->
@@ -685,6 +749,8 @@ function paymentStatusClass($status)
 
 
 </main>
+
+<?php require __DIR__ . '/config/customer-footer.php'; ?>
 
 
 <script src="assets/js/app.js?v=<?= filemtime(__DIR__ . '/assets/js/app.js') ?>"></script>

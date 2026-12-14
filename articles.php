@@ -30,6 +30,7 @@ try {
     <link href="assets/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
     <link href="assets/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
     <link rel="stylesheet" href="assets/css/style.css?v=<?= filemtime(__DIR__ . '/assets/css/style.css') ?>">
+    <link rel="stylesheet" href="assets/css/articles.css?v=<?= filemtime(__DIR__ . '/assets/css/articles.css') ?>">
 </head>
 <body class="customer-app article-layout">
 <nav class="navbar customer-navbar" aria-label="Navigasi customer WASIBU">
@@ -49,7 +50,7 @@ try {
 </nav>
 <main class="container py-5 customer-article-page">
     <span class="wasibu-eyebrow">Kabar dari Wasibu</span>
-    <h1 class="h2 fw-bold mb-4">Cerita Wasibu</h1>
+    <h1 class="customer-article-list-title">Cerita Wasibu</h1>
     <?php if (!$ready): ?>
         <p class="customer-empty-state">Fitur artikel belum siap. Jalankan migration Action 02 terlebih dahulu.</p>
     <?php elseif (!$articles): ?>
@@ -60,16 +61,18 @@ try {
                 <div class="col-12 col-md-6 col-lg-4">
                     <article class="customer-story-card">
                         <?php if (!empty($article['thumbnail'])): ?>
-                            <img src="<?= htmlspecialchars($article['thumbnail'], ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($article['title'], ENT_QUOTES, 'UTF-8') ?>">
+                            <img src="<?= htmlspecialchars($article['thumbnail'], ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($article['title'], ENT_QUOTES, 'UTF-8') ?>" loading="lazy">
+                        <?php else: ?>
+                            <div class="customer-story-placeholder" aria-hidden="true"><i class="bi bi-journal-text"></i></div>
                         <?php endif; ?>
-                        <div>
+                        <div class="customer-story-body">
                             <span class="product-category"><?= htmlspecialchars($article['category'], ENT_QUOTES, 'UTF-8') ?></span>
                             <h2><?= htmlspecialchars($article['title'], ENT_QUOTES, 'UTF-8') ?></h2>
                             <time datetime="<?= htmlspecialchars((string) $article['published_at'], ENT_QUOTES, 'UTF-8') ?>">
                                 <?= date('d M Y, H:i', strtotime((string) $article['published_at'])) ?> WIB
                             </time>
                             <p><?= htmlspecialchars((string) $article['excerpt'], ENT_QUOTES, 'UTF-8') ?></p>
-                            <a href="article.php?slug=<?= urlencode((string) $article['slug']) ?>">Baca Selengkapnya</a>
+                            <a href="article.php?slug=<?= urlencode((string) $article['slug']) ?>" class="customer-story-link">Baca Selengkapnya <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
                         </div>
                     </article>
                 </div>

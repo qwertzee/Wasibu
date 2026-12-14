@@ -125,6 +125,7 @@ $heroSlides = [
     <!-- CSS utama -->
     <link href="assets/css/style.css?v=<?= filemtime(__DIR__ . '/assets/css/style.css') ?>" rel="stylesheet">
     <link href="assets/css/action-04.css" rel="stylesheet">
+    <link rel="stylesheet" href="assets/css/articles.css?v=<?= filemtime(__DIR__ . '/assets/css/articles.css') ?>">
 </head>
 
 <body class="customer-app">
@@ -783,16 +784,18 @@ $heroSlides = [
             <?php else: ?>
                 <div class="row g-3 g-lg-4">
                     <?php foreach ($latestArticles as $article): ?>
-                        <div class="col-12 col-md-4">
+                        <div class="col-12 col-md-6 col-lg-4">
                             <article class="customer-story-card">
                                 <?php if (!empty($article['thumbnail'])): ?>
                                     <img src="<?= htmlspecialchars($article['thumbnail'], ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($article['title'], ENT_QUOTES, 'UTF-8') ?>" loading="lazy">
+                                <?php else: ?>
+                                    <div class="customer-story-placeholder" aria-hidden="true"><i class="bi bi-journal-text"></i></div>
                                 <?php endif; ?>
-                                <div>
+                                <div class="customer-story-body">
                                     <span class="product-category"><?= htmlspecialchars($article['category'], ENT_QUOTES, 'UTF-8') ?></span>
                                     <h3><?= htmlspecialchars($article['title'], ENT_QUOTES, 'UTF-8') ?></h3>
-                                    <p><?= htmlspecialchars(mb_strimwidth((string) $article['excerpt'], 0, 110, '...'), ENT_QUOTES, 'UTF-8') ?></p>
-                                    <a href="article.php?slug=<?= urlencode((string) $article['slug']) ?>">Baca Selengkapnya</a>
+                                    <p><?= htmlspecialchars((string) $article['excerpt'], ENT_QUOTES, 'UTF-8') ?></p>
+                                    <a href="article.php?slug=<?= urlencode((string) $article['slug']) ?>" class="customer-story-link">Baca Selengkapnya <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
                                 </div>
                             </article>
                         </div>
